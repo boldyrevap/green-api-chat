@@ -1,0 +1,202 @@
+import { expect, test, type Page } from '@playwright/test'
+
+function incoming(receiptId: number, chatId: string, chatName: string, textMessage: string, minutes = 0) {
+  return {
+    receiptId,
+    body: {
+      typeWebhook: 'incomingMessageReceived',
+      instanceData: { idInstance: 3100000000 },
+      timestamp: Math.floor(Date.now() / 1000) - 60 * minutes,
+      idMessage: String(receiptId),
+      senderData: { chatId, chatName },
+      messageData: { typeMessage: 'textMessage', textMessageData: { textMessage } },
+    },
+  }
+}
+
+async function setup(page: Page) {
+  const server = {
+    queue: [] as ReturnType<typeof incoming>[],
+    sent: [] as { chatId: string; message: string }[],
+    deleted: [] as number[],
+    failSend: false, failReceive: false, lookups: 0,
+  }
+  await page.route('https://*.green-api.com/**', async route => {
+    const req = route.request()
+    const [, instance, method, token, receipt] = new URL(req.url()).pathname.split('/')
+    const reply = (json: unknown) => route.fulfill({ json })
+    if (instance !== 'waInstance3100000000' || token !== 'synthetic') return route.fulfill({ status: 403 })
+    switch (method) {
+      case 'getStateInstance': return reply({ stateInstance: 'authorized' })
+      case 'checkAccount':
+        server.lookups++
+        expect(req.postDataJSON()).toEqual({ phoneNumber: 70000000001 })
+        return reply({ exist: true, chatId: '101' })
+      case 'sendMessage':
+        server.sent.push(req.postDataJSON())
+        if (server.failSend) return route.abort()
+        return reply({ idMessage: 'sent-' + server.sent.length })
+      case 'receiveNotification':
+        if (server.failReceive) {
+          server.failReceive = false
+          return route.abort()
+        }
+        return reply(server.queue[0] ?? null)
+      case 'deleteNotification':
+        expect(req.method()).toBe('DELETE')
+        expect(Number(receipt)).toBe(server.queue[0]?.receiptId)
+        server.deleted.push(Number(receipt))
+        server.queue.shift()
+        return reply({ result: true })
+      default: throw new Error('Unexpected API method')
+    }
+  })
+  await page.goto('/')
+  await page.evaluate(() => document.fonts.ready)
+  return server
+}
+
+async function login(page: Page, token = 'synthetic') {
+  await page.getByLabel('idInstance').fill('3100000000')
+  await page.getByLabel('apiTokenInstance').fill(token)
+  await page.getByRole('checkbox').check()
+  await page.getByRole('button', { name: 'Подключиться' }).click()
+}
+
+async function create(page: Page, validate = false) {
+  await page.getByRole('button', { name: 'Новый чат' }).click()
+  const phone = page.getByLabel('Номер телефона')
+  if (validate) {
+    for (const value of ['', '+7abc']) {
+      await phone.fill(value)
+      await page.getByText('Создать чат', { exact: true }).click()
+      await expect(page.getByRole('alert')).toContainText('полный номер')
+    }
+  }
+  await phone.fill('8 (000) 000-00-01')
+  await phone.press('Enter')
+  await expect(page.getByText('Напишите первое сообщение')).toBeVisible()
+}
+
+async function back(page: Page, mobile: boolean) {
+  if (mobile) await page.getByRole('button', { name: 'К чатам' }).click()
+}
+
+test('credentials, lookup, multiline send, routing, deduplication, XSS and logout', async ({ page, isMobile }) => {
+  const server = await setup(page)
+  await login(page, 'invalid')
+  await expect(page.getByRole('alert')).toContainText('Проверьте')
+  await login(page)
+  await create(page, true)
+  expect(server.lookups).toBe(1)
+  const field = page.getByRole('textbox', { name: 'Сообщение' })
+  const log = page.getByRole('log')
+  await expect(page.getByRole('button', { name: 'Отправить' })).toBeDisabled()
+  await field.fill('   ')
+  await field.press('Enter')
+  await field.fill('Привет 👋')
+  await field.press('Shift+Enter')
+  await field.pressSequentially('MAX')
+  await field.press('Enter')
+  await expect(log).toContainText('Привет 👋')
+  expect(server.sent).toEqual([{ chatId: '101', message: 'Привет 👋\nMAX' }])
+  const payload = '<img src=x onerror=alert(1)><script>alert(2)</script>'
+  const item = incoming(1, '101', 'Мира', payload)
+  server.queue.push(item, { ...item, receiptId: 2 }, incoming(3, '202', 'Максим', 'Другой диалог'))
+  await expect.poll(() => server.deleted).toEqual([1, 2, 3])
+  await expect(log.getByText(payload)).toHaveCount(1)
+  await expect(log.locator('img, script')).toHaveCount(0)
+  await expect(log).not.toContainText('Другой диалог')
+  await field.fill('Черновик')
+  await back(page, isMobile)
+  await page.getByRole('button', { name: /Максим/ }).click()
+  await expect(log).toContainText('Другой диалог')
+  await back(page, isMobile)
+  await page.getByRole('button', { name: /Мира/ }).click()
+  await expect(field).toHaveValue('Черновик')
+  await back(page, isMobile)
+  await page.getByRole('button', { name: 'Отключиться' }).click()
+  await expect(page.getByLabel('apiTokenInstance')).toHaveValue('')
+  expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0)
+  await login(page)
+  await expect(page.getByText('Здесь появятся чаты')).toBeVisible()
+})
+
+test('recovers polling but preserves an uncertain send without retry', async ({ page }) => {
+  const server = await setup(page)
+  await login(page)
+  await create(page)
+  server.failSend = true
+  const field = page.getByRole('textbox', { name: 'Сообщение' })
+  await field.fill('Не повторять')
+  await field.press('Enter')
+  await expect(page.getByText(/Отправка не подтверждена/)).toBeVisible()
+  server.failReceive = true
+  server.queue.push(incoming(1, '101', 'Мира', 'Сеть восстановлена'))
+  await expect(page.getByText(/Повтор через/)).toBeVisible()
+  await expect(page.getByRole('log')).toContainText('Сеть восстановлена')
+  await expect(field).toHaveValue('Не повторять')
+  expect(server.sent).toHaveLength(1)
+})
+
+test('wraps long words, enforces the limit and respects reading position', async ({ page }) => {
+  const server = await setup(page)
+  await login(page)
+  await create(page)
+  const field = page.getByRole('textbox', { name: 'Сообщение' })
+  const send = page.getByRole('button', { name: 'Отправить' })
+  const log = page.getByRole('log')
+  await field.fill('Я'.repeat(4001))
+  await expect(send).toBeDisabled()
+  await field.fill('Я'.repeat(4000))
+  await send.click()
+  await expect(log).toContainText('Я'.repeat(4000))
+  await expect.poll(() => log.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+  expect(await log.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await log.evaluate(el => { el.scrollTop = 0 })
+  const jump = page.getByRole('button', { name: 'К последнему сообщению' })
+  await expect(jump).toBeVisible()
+  server.queue.push(incoming(1, '101', 'Мира', 'Новое сообщение'))
+  await expect(log).toContainText('Новое сообщение')
+  expect(await log.evaluate(el => el.scrollTop)).toBe(0)
+  await jump.click()
+  await expect(jump).toBeHidden()
+})
+
+test('synthetic conversation for visual review', async ({ page, isMobile }, info) => {
+  const server = await setup(page)
+  const capture = async (screen: string) => {
+    if (!process.env.CAPTURE) return
+    await page.screenshot({ path: `docs/${info.project.name}-${screen}.png`, animations: 'disabled' })
+  }
+  await capture('login')
+  await login(page)
+  await create(page)
+  server.queue.push(
+    incoming(1, '201', 'Илья Миронов', 'Увидимся завтра!', 42),
+    incoming(2, '202', 'Полина Орлова', 'Спасибо, всё получилось 🙌', 35),
+    incoming(3, '203', 'Денис Ким', 'Отличная идея', 24),
+    incoming(4, '204', 'Соня Лебедева', 'Заберу билеты по пути', 18),
+    incoming(5, '101', 'Мира Волкова', 'Привет! Ты в субботу свободен?', 9),
+    incoming(6, '101', 'Мира Волкова', 'Давай сходим в планетарий? 🪐', 8),
+  )
+  const log = page.getByRole('log')
+  await expect(log).toContainText('планетарий')
+  const field = page.getByRole('textbox', { name: 'Сообщение' })
+  const send = async (text: string) => {
+    await field.fill(text)
+    await field.press('Enter')
+    await expect(log).toContainText(text)
+  }
+  await send('Давай! Как раз хотел на выставку про Марс.')
+  await send('Во сколько встречаемся?')
+  server.queue.push(incoming(7, '101', 'Мира Волкова', 'Сеанс в 15:00. Может, сначала выпьем кофе рядом?'))
+  await expect(log).toContainText('кофе')
+  await send('Тогда в два у входа ☕')
+  server.queue.push(incoming(8, '101', 'Мира Волкова', 'Договорились! До субботы 💫'))
+  await expect(log).toContainText('Договорились')
+  await field.fill('До встречи!')
+  await capture('chat')
+  await back(page, isMobile)
+  if (isMobile) await capture('list')
+})
