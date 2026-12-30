@@ -43,3 +43,23 @@
   .top { padding: 12px 16px; min-height: 68px }
 }
 .preview [data-unread="true"] { color: #43536b; font-weight: 600 }
+.symbol { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 13px; background: linear-gradient(140deg, #00aafe, #3547ee); color: white }
+.filters { display: flex; gap: 3px; justify-content: flex-start; margin: 0 12px 10px; padding: 4px; background: #f1f5fa; border-radius: 15px }
+.filters button { flex: auto; height: 36px; padding: 0 4px; font-size: 13px; font-weight: 650; color: #53617b }
+.filters button[aria-pressed=true] { color: #055fdb; background: white; box-shadow: 0 1px 5px #142c591a }
+.avatar { position: relative }
+.badge { position: absolute; bottom: -3px; right: -3px; background: white; padding: 2px; display: flex; border-radius: 50% }
+.srOnly { width: 1px; height: 1px; overflow: hidden; position: absolute; clip-path: inset(50%) }
+.session { padding-left: 14px }
+.session .manage { margin: 0; width: auto; border-radius: 13px; padding: 0 10px; font-size: 14px; color: #334666; gap: 10px }
+.manage span { display: flex; gap: 4px }
+.manage b { color: var(--blue); font-size: 22px; line-height: 1 }
+.account { display: flex; align-items: center; gap: 12px; margin: 18px 0 }
+.account button { margin-left: auto; color: var(--muted); width: 44px; height: 44px }
+.account button:hover { color: #c6283c; background: #fff0ef }
+.add { border: none; width: min(94vw, 452px); padding: 0; border-radius: 32px; color: inherit; background: #f5f8ff }
+.add::backdrop { background: #0c19395c; backdrop-filter: blur(6px) }
+@media (max-width: 350px) {
+  .filters button { font-size: 12px }
+  .session .manage { gap: 6px; padding: 0 5px }
+}

@@ -1,35 +1,40 @@
 import { useEffect, useReducer, useRef, useState, type SubmitEvent } from 'react'
-import { flushSync } from 'react-dom'
+import { Inbox } from './Inbox'
+import { Connections } from './Connections'
+import { Brand, ProviderPicker } from './Brand'
+import { limits, providers, type Provider } from './providers'
 import { errorText, normalizePhone, type Client } from './api'
 import { chatsReducer, type Chat } from './chats'
-import { startPolling } from './notifications'
 import { title, Avatar, clock } from './ChatIdentity'
 import { Conversation } from './Conversation'
 import { Icon } from './Icon'
 import styles from './Messenger.module.css'
 
-export function Messenger({ api, onDisconnect }: { api: Client; onDisconnect: () => void }) {
+export function Messenger({ clients, onConnect, onDisconnect }: {
+  clients: Client[]; onConnect: (client: Client) => void; onDisconnect: (api?: Client) => void
+}) {
   const [state, dispatch] = useReducer(chatsReducer, { chats: [] })
-  const [status, setStatus] = useState('')
+  const [filter, setFilter] = useState<Provider | 'Все'>('Все')
+  const [managing, setManaging] = useState(false)
+  const connected = providers.filter(p => clients.some(c => c.provider === p))
+  const visible = state.chats.filter(c => filter === 'Все' || c.provider === filter)
   const [creating, setCreating] = useState(false)
-  const active = state.chats.find(c => c.id === state.active)
+  const active = state.chats.find(c => c.key === state.active)
   const selected = useRef<HTMLButtonElement>(null)
-
-  useEffect(() => startPolling(api, message => {
-    // Commit the text to the local conversation before acknowledging the receipt.
-    flushSync(() => dispatch({ type: 'message', message }))
-  }, setStatus), [api])
 
   async function send(chat: Chat) {
     const text = chat.draft.trim()
-    if (!text || chat.sending || text.length > 4000) return
-    const { id } = chat
-    dispatch({ type: 'sending', id })
+    const { id, key, provider } = chat
+    const api = clients.find(c => c.provider === provider)
+    if (!api || !text || chat.sending || text.length > limits[provider]) return
+    dispatch({ type: 'sending', key })
     try {
       const idMessage = await api.send(id, text)
-      dispatch({ type: 'message', message: { id: idMessage, chatId: id, text, time: Date.now(), outgoing: true } })
+      if (api.closed()) return
+      dispatch({ type: 'message', provider, message: { id: idMessage, chatId: id, text, time: Date.now(), outgoing: true } })
     } catch (reason) {
-      dispatch({ type: 'failed', id, error: `${errorText(reason)} Отправка не подтверждена. Перед повтором проверьте чат в MAX.` })
+      if (api.closed()) return
+      dispatch({ type: 'failed', key, error: `${errorText(reason)} Отправка не подтверждена. Перед повтором проверьте чат в ${provider}.` })
     }
   }
 
@@ -40,31 +45,38 @@ export function Messenger({ api, onDisconnect }: { api: Client; onDisconnect: ()
   }
 
   return <main className={styles.app}>
-    {status && <div role="alert" className={styles.status}>{status}</div>}
+    {clients.map(api => <Inbox key={api.id} api={api} dispatch={dispatch} />)}
     <div className={styles.shell} data-active={!!active}>
       <aside className={styles.sidebar} aria-label="Список чатов">
         <header className={styles.top}>
-          <img src="./mark.svg" alt="MAX" width="36" height="36" />
+          <span className={styles.symbol}><Icon name="chat" size={25} /></span>
           <h1>Чаты</h1>
           <button className={styles.action} aria-label="Новый чат" title="Новый чат"
             onClick={() => setCreating(true)}><Icon name="write" /></button>
         </header>
+        {connected.length > 1 && <div className={styles.filters} role="group" aria-label="Фильтр чатов">
+          {(['Все', ...connected] as const).map(p => <button key={p} aria-pressed={p === filter}
+            onClick={() => {
+              setFilter(p)
+              if (p !== 'Все' && p !== active?.provider) dispatch({ type: 'back' })
+            }}>{p}</button>)}
+        </div>}
         <div className={styles.list}>
-          {!state.chats.length && <div className={styles.empty}>
+          {!visible.length && <div className={styles.empty}>
             <Icon name="chat" size={40} />
             <strong>Здесь появятся чаты</strong>
             <button onClick={() => setCreating(true)}>Написать по номеру</button>
           </div>}
-          {state.chats.map(chat => {
+          {visible.map(chat => {
             const last = chat.messages.at(-1)
-            const current = active?.id === chat.id
-            return <button key={chat.id} aria-current={current} ref={current ? selected : undefined}
-              className={styles.row} onClick={() => dispatch({ type: 'select', id: chat.id })}>
+            const current = active?.key === chat.key
+            return <button key={chat.key} aria-current={current} ref={current ? selected : undefined}
+              className={styles.row} onClick={() => dispatch({ type: 'select', key: chat.key })}>
               <Avatar chat={chat} />
               <span className={styles.preview}>
-                <strong>{title(chat)}</strong>
+                <strong>{title(chat)}<span className={styles.srOnly}> · {chat.provider}</span></strong>
                 <span data-unread={chat.unread > 0}>{chat.draft && !chat.sending ? <><em>Черновик · </em>{chat.draft}</> :
-                  last ? (last.outgoing ? 'Вы: ' : '') + last.text : 'Нет сообщений'}</span>
+                  last ? (last.outgoing ? 'Вы: ' : '') + last.text : 'Открыть чат'}</span>
               </span>
               <span className={styles.meta}>
                 {last && <time>{clock.format(last.time)}</time>}
@@ -74,29 +86,46 @@ export function Messenger({ api, onDisconnect }: { api: Client; onDisconnect: ()
           })}
         </div>
         <footer className={styles.session}>
-          <span className={styles.light} data-error={!!status} />
-          <span>Инстанс {api.id}</span>
-          <button aria-label="Отключиться" title="Отключиться и очистить чаты" onClick={onDisconnect}>
+          <button className={styles.manage} onClick={() => setManaging(true)} aria-label="Подключения">
+            <span>{connected.map(p => <Brand key={p} provider={p} size={23} />)}</span>
+            Подключения
+            {clients.length < providers.length && <b>+</b>}
+          </button>
+          <button aria-label="Отключиться" title="Отключить все аккаунты и очистить чаты" onClick={() => onDisconnect()}>
             <Icon name="exit" />
           </button>
         </footer>
       </aside>
-      {active ? <Conversation key={active.id} chat={active} back={back}
-        change={draft => dispatch({ type: 'draft', id: active.id, draft })} send={() => send(active)} /> :
+      {active ? <Conversation key={active.key} chat={active} back={back}
+        change={draft => dispatch({ type: 'draft', key: active.key, draft })} send={() => send(active)} /> :
         <section className={styles.start}>
           <span>Выберите чат или <button onClick={() => setCreating(true)}>создайте новый</button></span>
         </section>}
     </div>
-    {creating && <NewChat api={api} close={() => setCreating(false)} open={(id, phone) => {
-      dispatch({ type: 'select', id, phone })
-      setCreating(false)
+    {managing && <Connections clients={clients} close={() => setManaging(false)} connect={api => {
+      onConnect(api)
+      setFilter('Все')
+      setManaging(false)
+    }} disconnect={api => {
+      onDisconnect(api)
+      dispatch({ type: 'disconnect', provider: api.provider })
+      setFilter('Все')
+      setManaging(false)
     }} />}
+    {creating && <NewChat clients={clients} initial={filter === 'Все' ? active?.provider : filter}
+      close={() => setCreating(false)} open={(provider, id, phone) => {
+        dispatch({ type: 'create', provider, contact: { id, phone } })
+        if (filter !== 'Все') setFilter(provider)
+        setCreating(false)
+      }} />}
   </main>
 }
 
-function NewChat({ api, close, open }: {
-  api: Client; close: () => void; open: (id: string, phone: string) => void
+function NewChat({ clients, initial, close, open }: {
+  clients: Client[]; initial?: Provider; close: () => void; open: (provider: Provider, id: string, phone: string) => void
 }) {
+  const [provider, setProvider] = useState(initial ?? clients[0]!.provider)
+  const api = clients.find(c => c.provider === provider)!
   const dialog = useRef<HTMLDialogElement>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -110,13 +139,13 @@ function NewChat({ api, close, open }: {
   async function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
     if (busy) return
-    const phone = normalizePhone(String(new FormData(event.currentTarget).get('phone')))
-    if (!phone) return setError('Введите полный номер с кодом +7 или +375.')
+    const phone = normalizePhone(String(new FormData(event.currentTarget).get('phone')), provider)
+    if (!phone) return setError(provider === 'MAX' ? 'Введите полный номер с кодом +7 или +375.' : 'Введите полный номер с кодом страны.')
     setBusy(true)
     setError('')
     try {
       const chatId = await api.checkAccount(phone)
-      if (dialog.current?.open) open(chatId, phone)
+      if (dialog.current?.open) open(provider, chatId, phone)
     } catch (reason) {
       setError(errorText(reason))
       setBusy(false)
@@ -129,14 +158,18 @@ function NewChat({ api, close, open }: {
         <h2 id="new-chat">Новый чат</h2>
         <button type="button" aria-label="Закрыть" onClick={close}><Icon name="close" /></button>
       </header>
+      {clients.length > 1 ? <fieldset disabled={busy}>
+        <ProviderPicker options={clients.map(c => c.provider)} value={provider}
+          change={p => { setError(''); setProvider(p) }} />
+      </fieldset> : <strong>{provider}</strong>}
       <label>Номер телефона
         <span className="field"><Icon name="phone" size={20} />
-          <input name="phone" type="tel" autoComplete="off" placeholder="+7 или +375" required readOnly={busy}
+          <input name="phone" type="tel" autoComplete="off" placeholder={provider === 'MAX' ? '+7 или +375' : 'С кодом страны'} required readOnly={busy}
             onChange={() => setError('')} />
         </span>
       </label>
       {error && <div role="alert">{error}</div>}
-      <button className="primary" disabled={busy}>{busy ? 'Ищем в MAX…' : 'Создать чат'}</button>
+      <button className="primary" disabled={busy}>{busy ? `Ищем в ${provider}…` : 'Создать чат'}</button>
     </form>
   </dialog>
 }

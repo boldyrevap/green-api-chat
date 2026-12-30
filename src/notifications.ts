@@ -1,5 +1,7 @@
 import { ApiError, errorText, record, type Client } from './api'
 
+import { instanceTypes, validChatId, type Provider } from './providers'
+
 export type Message = {
   id: string
   chatId: string
@@ -23,10 +25,12 @@ function unsupported(): never {
 }
 
 // null means a recognized event intentionally filtered out of the text-only UI.
-export function parseEvent(body: unknown, instanceId: string): Message | null {
+export function parseEvent(body: unknown, instanceId: string, provider: Provider = 'MAX'): Message | null {
   if (!record(body) || typeof body.typeWebhook !== 'string') return unsupported()
   if (body.instanceData !== undefined &&
       (!record(body.instanceData) || String(body.instanceData.idInstance) !== instanceId)) return unsupported()
+  if (record(body.instanceData) && body.instanceData.typeInstance &&
+      body.instanceData.typeInstance !== instanceTypes[provider]) return unsupported()
   if (serviceEvents.has(body.typeWebhook)) return null
   if (body.typeWebhook !== 'incomingMessageReceived') return unsupported()
 
@@ -41,7 +45,7 @@ export function parseEvent(body: unknown, instanceId: string): Message | null {
     text = data.extendedTextMessageData.text
   }
   if (typeof text !== 'string' || !text || typeof idMessage !== 'string' || !idMessage ||
-      typeof sender.chatId !== 'string' || !/^-?\d+$/.test(sender.chatId) ||
+      !validChatId(provider, sender.chatId) ||
       typeof timestamp !== 'number' || !Number.isFinite(new Date(timestamp * 1000).getTime())) return unsupported()
 
   const name = sender.chatName || sender.senderContactName || sender.senderName
@@ -52,7 +56,7 @@ export function parseEvent(body: unknown, instanceId: string): Message | null {
 }
 
 export function startPolling(
-  api: Pick<Client, 'id' | 'receive' | 'acknowledge'>,
+  api: Pick<Client, 'id' | 'provider' | 'receive' | 'acknowledge'>,
   accept: (message: Message) => void,
   report: (status: string) => void,
 ) {
@@ -88,7 +92,7 @@ export function startPolling(
       if (item !== null) {
         if (!record(item) || typeof item.receiptId !== 'number' ||
             !Number.isSafeInteger(item.receiptId) || item.receiptId < 0) return unsupported()
-        const message = parseEvent(item.body, api.id)
+        const message = parseEvent(item.body, api.id, api.provider)
         if (message) accept(message)
         if (signal.aborted) return
         await api.acknowledge(item.receiptId, signal)

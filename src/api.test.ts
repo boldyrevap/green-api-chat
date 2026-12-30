@@ -24,7 +24,8 @@ it('restricts the API origin and credential path segments', () => {
 it('uses the console host and the MAX HTTP contract', async () => {
   const mock = vi.fn()
   vi.stubGlobal('fetch', mock)
-  for (const result of [{ stateInstance: 'authorized' }, { exist: true, chatId: '55' },
+  for (const result of [{ stateInstance: 'authorized' },
+    { typeInstance: 'v3', incomingWebhook: 'yes' }, { exist: true, chatId: '55' },
     { idMessage: '90071992547409930' }, null, { result: true }]) {
     mock.mockResolvedValueOnce(Response.json(result))
   }
@@ -38,6 +39,7 @@ it('uses the console host and the MAX HTTP contract', async () => {
   const base = `https://3502.api.green-api.com/waInstance${id}/`
   expect(mock.mock.calls.map(([url, init]) => [url, init.method, init.body])).toEqual([
     [base + 'getStateInstance/' + token, 'GET', undefined],
+    [base + 'getSettings/' + token, 'GET', undefined],
     [base + 'checkAccount/' + token, 'POST', '{"phoneNumber":70000000001}'],
     [base + 'sendMessage/' + token, 'POST', '{"chatId":"55","message":"Текст 🪐"}'],
     [base + 'receiveNotification/' + token + '?receiveTimeout=25', 'GET', undefined],

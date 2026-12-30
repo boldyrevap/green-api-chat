@@ -28,6 +28,8 @@ async function setup(page: Page) {
     if (instance !== 'waInstance3100000000' || token !== 'synthetic') return route.fulfill({ status: 403 })
     switch (method) {
       case 'getStateInstance': return reply({ stateInstance: 'authorized' })
+      case 'getSettings': return reply({ typeInstance: 'v3', incomingWebhook: 'yes' })
+      case 'getChats': return reply([])
       case 'checkAccount':
         server.lookups++
         expect(req.postDataJSON()).toEqual({ phoneNumber: 70000000001 })

@@ -1,9 +1,9 @@
 import type { Message } from './notifications'
+import type { Contact, Provider } from './providers'
 
-export type Chat = {
-  id: string
-  name?: string
-  phone?: string
+export type Chat = Contact & {
+  key: string
+  provider: Provider
   messages: Message[]
   unread: number
   draft: string
@@ -12,46 +12,86 @@ export type Chat = {
 }
 
 type State = { active?: string; chats: Chat[] }
-type Action =
-  | { type: 'select'; id: string; phone?: string }
+export type Action =
+  | { type: 'select'; key: string }
+  | { type: 'create'; provider: Provider; contact: Contact }
+  | { type: 'directory'; provider: Provider; contacts: Contact[] }
+  | { type: 'disconnect'; provider: Provider }
   | { type: 'back' }
-  | { type: 'draft'; id: string; draft: string }
-  | { type: 'sending'; id: string }
-  | { type: 'failed'; id: string; error: string }
-  | { type: 'message'; message: Message }
+  | { type: 'draft'; key: string; draft: string }
+  | { type: 'sending'; key: string }
+  | { type: 'failed'; key: string; error: string }
+  | { type: 'message'; provider: Provider; message: Message }
+
+function newChat(provider: Provider, contact: Contact): Chat {
+  return { ...contact, key: provider + ':' + contact.id, provider, messages: [], unread: 0, draft: '' }
+}
+
+// The same WhatsApp user may be addressed by phone or by the LID returned by CheckWhatsapp.
+function aliases(provider: Provider, contact: Contact) {
+  const keys = [provider + ':' + contact.id]
+  if (provider === 'WhatsApp' && contact.phone) keys.push(provider + ':' + contact.phone + '@c.us')
+  return keys
+}
+
+function joinDirectory(chats: Chat[], provider: Provider, contacts: Contact[]) {
+  const result = [...chats]
+  const index = new Map<string, number>()
+  function remember(chat: Chat, position: number) {
+    for (const key of aliases(chat.provider, chat)) index.set(key, position)
+  }
+  result.forEach(remember)
+  for (const contact of contacts) {
+    const position = aliases(provider, contact).map(key => index.get(key)).find(i => i !== undefined)
+    if (position === undefined) {
+      const chat = newChat(provider, contact)
+      remember(chat, result.push(chat) - 1)
+    } else {
+      const old = result[position]!
+      const id = contact.id.endsWith('@lid') ? contact.id : old.id
+      const chat = { ...old, id, phone: contact.phone || old.phone, name: old.name || contact.name }
+      result[position] = chat
+      remember(chat, position)
+    }
+  }
+  return result
+}
 
 export function chatsReducer(state: State, action: Action): State {
-  if (action.type === 'back') return { ...state, active: undefined }
-  const id = action.type === 'message' ? action.message.chatId : action.id
-  const chat: Chat = state.chats.find(c => c.id === id) ??
-    { id, messages: [], unread: 0, draft: '' }
-
-  function update(patch: Partial<Chat>) {
-    return { ...state, chats: state.chats.map(c => c.id === id ? { ...c, ...patch } : c) }
-  }
-  function promote(patch: Partial<Chat>) {
-    return [{ ...chat, ...patch }, ...state.chats.filter(c => c.id !== id)]
+  function update(key: string, patch: Partial<Chat>): State {
+    return { ...state, chats: state.chats.map(c => c.key === key ? { ...c, ...patch } : c) }
   }
   switch (action.type) {
-    case 'select': {
-      const patch = { unread: 0, phone: action.phone ?? chat.phone }
-      const chats = state.chats.includes(chat) ? update(patch).chats : promote(patch)
-      return { active: id, chats }
+    case 'back': return { ...state, active: undefined }
+    case 'select': return { ...update(action.key, { unread: 0 }), active: action.key }
+    case 'directory': return { ...state, chats: joinDirectory(state.chats, action.provider, action.contacts) }
+    case 'create': {
+      const { provider, contact } = action
+      const chats = joinDirectory(state.chats, provider, [contact])
+      const chat = chats.find(c => aliases(c.provider, c).includes(provider + ':' + contact.id))!
+      return { active: chat.key, chats: [{ ...chat, unread: 0 }, ...chats.filter(c => c !== chat)] }
     }
-    case 'draft': return update({ draft: action.draft, error: undefined })
-    case 'sending': return update({ sending: true, error: undefined })
-    case 'failed': return update({ sending: false, error: action.error })
+    case 'disconnect': {
+      const chats = state.chats.filter(c => c.provider !== action.provider)
+      return { chats, active: chats.some(c => c.key === state.active) ? state.active : undefined }
+    }
+    case 'draft': return update(action.key, { draft: action.draft, error: undefined })
+    case 'sending': return update(action.key, { sending: true, error: undefined })
+    case 'failed': return update(action.key, { sending: false, error: action.error })
     case 'message': {
-      const m = action.message
+      const { provider, message: m } = action
+      const chat = state.chats.find(c => aliases(c.provider, c).includes(provider + ':' + m.chatId))
+        ?? newChat(provider, { id: m.chatId })
       const sent = m.outgoing ? { sending: false, draft: '', error: undefined } : {}
-      if (chat.messages.some(entry => entry.id === m.id)) return m.outgoing ? update(sent) : state
+      if (chat.messages.some(entry => entry.id === m.id)) return m.outgoing ? update(chat.key, sent) : state
       const messages = [...chat.messages, m]
       // MAX timestamps have second precision. Keep insertion order within each second.
       const second = (entry: Message) => Math.floor(entry.time / 1000)
       const previous = chat.messages.at(-1)
       if (previous && second(previous) > second(m)) messages.sort((a, b) => second(a) - second(b))
-      const unread = chat.unread + Number(!m.outgoing && state.active !== id)
-      return { ...state, chats: promote({ ...sent, messages, unread, name: m.name || chat.name }) }
+      const unread = chat.unread + Number(!m.outgoing && state.active !== chat.key)
+      const next = { ...chat, ...sent, messages, unread, name: m.name || chat.name }
+      return { ...state, chats: [next, ...state.chats.filter(c => c !== chat)] }
     }
   }
 }

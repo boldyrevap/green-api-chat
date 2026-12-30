@@ -9,25 +9,25 @@ const body = {
   messageData: { typeMessage: 'textMessage', textMessageData: { textMessage: 'Привет' } },
 }
 const item = { receiptId: 7, body }
-const fake = () => ({ id: '1', receive: vi.fn(), acknowledge: vi.fn() })
+const fake = () => ({ id: '1', provider: 'MAX' as const, receive: vi.fn(), acknowledge: vi.fn() })
 afterEach(() => { vi.useRealTimers() })
 
 it('routes by chat ID, deduplicates per chat and preserves the active draft', () => {
   const message = parseEvent(body, '1')!
-  const selected = chatsReducer({ chats: [] }, { type: 'select', id: '2' })
-  const draft = chatsReducer(selected, { type: 'draft', id: '2', draft: 'test' })
-  const state = chatsReducer(draft, { type: 'message', message })
-  expect(chatsReducer(state, { type: 'message', message })).toBe(state)
-  expect(state).toMatchObject({ active: '2', chats: [{ unread: 1 }, { draft: 'test' }] })
-  expect(chatsReducer(state, { type: 'select', id: '1' }).chats[0]?.unread).toBe(0)
+  const selected = chatsReducer({ chats: [] }, { type: 'create', provider: 'MAX', contact: { id: '2' } })
+  const draft = chatsReducer(selected, { type: 'draft', key: 'MAX:2', draft: 'test' })
+  const state = chatsReducer(draft, { type: 'message', provider: 'MAX', message })
+  expect(chatsReducer(state, { type: 'message', provider: 'MAX', message })).toBe(state)
+  expect(state).toMatchObject({ active: 'MAX:2', chats: [{ unread: 1 }, { draft: 'test' }] })
+  expect(chatsReducer(state, { type: 'select', key: 'MAX:1' }).chats[0]?.unread).toBe(0)
 })
 
 it('keeps a quick reply after a send in the same second and inserts older history before both', () => {
   const reply = parseEvent(body, '1')!
   const sent = { ...reply, id: 's', outgoing: true, time: reply.time + 520 }
-  const first = chatsReducer({ chats: [] }, { type: 'message', message: sent })
-  const next = chatsReducer(first, { type: 'message', message: reply })
-  const state = chatsReducer(next, { type: 'message', message: { ...reply, id: 'old', time: reply.time - 1000 } })
+  const first = chatsReducer({ chats: [] }, { type: 'message', provider: 'MAX', message: sent })
+  const next = chatsReducer(first, { type: 'message', provider: 'MAX', message: reply })
+  const state = chatsReducer(next, { type: 'message', provider: 'MAX', message: { ...reply, id: 'old', time: reply.time - 1000 } })
   expect(state.chats[0]?.messages.map(m => m.id)).toEqual(['old', 's', '100'])
 })
 

@@ -1,4 +1,5 @@
 import type { Chat } from './chats'
+import { Brand } from './Brand'
 import { Icon } from './Icon'
 import styles from './Messenger.module.css'
 
@@ -14,10 +15,11 @@ export function title(chat: Chat) {
 
 export function Avatar({ chat }: { chat: Chat }) {
   const initials = chat.name?.trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join('')
-  const colors = palettes[Math.abs(Number(chat.id.slice(-4))) % palettes.length]!
+  const colors = palettes[Math.abs(Number(chat.id.replace(/\D/g, '').slice(-4)) + chat.provider.length) % palettes.length]!
   return <span aria-hidden="true" className={styles.avatar}
     style={{ background: `linear-gradient(145deg, ${colors.join(', ')})` }}>
     {initials || <Icon name="phone" />}
+    <span className={styles.badge}><Brand provider={chat.provider} size={19} /></span>
   </span>
 }
 

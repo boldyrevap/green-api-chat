@@ -1,3 +1,5 @@
+import { instanceTypes, validChatId, type Contact, type Provider } from './providers'
+
 export class ApiError extends Error {
   constructor(message: string, readonly retryable = false) {
     super(message)
@@ -12,9 +14,11 @@ export function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-export function normalizePhone(input: string) {
+export function normalizePhone(input: string, provider: Provider = 'MAX') {
   const clean = input.trim().replace(/[\s()-]/g, '')
   const number = clean.replace(/^8(?=\d{10}$)/, '7').replace(/^\+/, '')
+  if (provider === 'WhatsApp') return /^[1-9]\d{10,15}$/.test(number) ? number : null
+  if (provider === 'Telegram') return /^[1-9]\d{6,14}$/.test(number) ? number : null
   return /^(7\d{10}|375\d{9})$/.test(number) ? number : null
 }
 
@@ -31,7 +35,7 @@ function httpError(status: number) {
 
 const invalid = () => new ApiError('Получен неожиданный ответ GREEN-API.')
 
-export function createClient(id: string, token: string, apiUrl: string) {
+export function createClient(id: string, token: string, apiUrl: string, provider: Provider = 'MAX') {
   if (!/^\d{10}$/.test(id)) throw new ApiError('Введите 10 цифр idInstance.')
   if (!/^[a-zA-Z0-9_-]+$/.test(token)) throw new ApiError('Введите apiTokenInstance из консоли.')
   if (!/^https:\/\/(?:\d{4}\.)?api\.green-api\.com\/?$/.test(apiUrl)) {
@@ -67,13 +71,14 @@ export function createClient(id: string, token: string, apiUrl: string) {
   }
 
   return {
-    id,
+    id, provider,
+    closed: () => session.signal.aborted,
     disconnect: () => session.abort(),
     async connect() {
       const data = await request('getStateInstance', 'GET')
       if (!record(data)) throw invalid()
       switch (data.stateInstance) {
-        case 'authorized': return
+        case 'authorized': break
         case 'notAuthorized':
         case 'pendingPassword': throw new ApiError('Завершите вход в MAX в консоли GREEN-API.')
         case 'starting': throw new ApiError('Инстанс запускается. Попробуйте через несколько минут.')
@@ -81,13 +86,44 @@ export function createClient(id: string, token: string, apiUrl: string) {
         case 'suspended': throw new ApiError('MAX ограничил доступ. Проверьте статус в консоли.')
         default: throw invalid()
       }
+      const settings = await request('getSettings', 'GET')
+      if (!record(settings)) throw invalid()
+      if ((settings.typeInstance ?? 'whatsapp') !== instanceTypes[provider]) {
+        throw new ApiError('Инстанс относится к другому мессенджеру. Проверьте выбор.')
+      }
+      if (settings.webhookUrl || settings.incomingWebhook !== 'yes') {
+        throw new ApiError('Для HTTP API нужен пустой webhookUrl и включённые входящие сообщения.')
+      }
+    },
+    async directory(signal: AbortSignal): Promise<Contact[]> {
+      const data = await request('getChats', 'GET', { signal })
+      if (!Array.isArray(data)) throw invalid()
+      const contacts: Contact[] = []
+      for (const entry of data) {
+        if (!record(entry) || (entry.type && entry.type !== 'user')) continue
+        const wa = provider === 'WhatsApp'
+        const raw = wa ? entry.id : entry.chatId
+        if (typeof raw !== 'string') continue
+        const id = wa ? entry.newChatId || (/^\d+$/.test(raw) ? raw + '@c.us' : raw) : raw
+        if (!validChatId(provider, id) || id.startsWith('-') || id.endsWith('@g.us')) continue
+        const phone = wa ? raw.match(/^(\d+)(?:@c\.us)?$/)?.[1] :
+          entry.phoneNumber && /^\d+$/.test(String(entry.phoneNumber)) ? String(entry.phoneNumber) : undefined
+        contacts.push({ id, phone, name: typeof entry.name === 'string' ? entry.name : undefined })
+      }
+      return contacts
     },
     async checkAccount(phone: string) {
-      const data = await request('checkAccount', 'POST', { body: { phoneNumber: Number(phone) } })
+      const wa = provider === 'WhatsApp'
+      const data = wa ? await request('checkWhatsapp', 'POST', { body: { chatId: phone + '@c.us' } })
+        : await request('checkAccount', 'POST', { body: { phoneNumber: Number(phone) } })
       if (!record(data)) throw invalid()
-      if (data.exist === false) throw new ApiError('Аккаунт MAX с этим номером не найден.')
-      if (data.exist !== true || typeof data.chatId !== 'string' || !/^\d+$/.test(data.chatId)) throw invalid()
-      return data.chatId
+      const exists = wa ? data.existsWhatsapp ?? data.exist : data.exist
+      if (exists === false) throw new ApiError(`Аккаунт ${provider} с этим номером не найден.`)
+      const chatId = wa && !data.chatId ? phone + '@c.us' : data.chatId
+      if (exists !== true || !validChatId(provider, chatId) || chatId.startsWith('-') || chatId.endsWith('@g.us')) {
+        throw invalid()
+      }
+      return chatId
     },
     async send(chatId: string, message: string) {
       const data = await request('sendMessage', 'POST', { body: { chatId, message } })
