@@ -56,6 +56,18 @@ it('sanitizes errors, handles empty replies and never retries a send', async () 
   expect(fetcher).toHaveBeenCalledTimes(3)
 })
 
+it('disconnect cancels lookup, send and receive together', async () => {
+  const mock = vi.fn().mockImplementation((_url, { signal }) => new Promise((_resolve, reject) => {
+    signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true })
+  }))
+  vi.stubGlobal('fetch', mock)
+  const client = api()
+  const pending = [client.checkAccount('70000000001'), client.send('42', 'test'), client.receive(new AbortController().signal)]
+  client.disconnect()
+  expect((await Promise.allSettled(pending)).every(result => result.status === 'rejected')).toBe(true)
+  expect(mock.mock.calls.every(([, options]) => options.signal.aborted)).toBe(true)
+})
+
 it('rejects unauthorized instances, missing users and negative acknowledgements', async () => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(Response.json({ stateInstance: 'notAuthorized' }))
     .mockResolvedValueOnce(Response.json({ exist: false })).mockResolvedValueOnce(Response.json({ result: false })))

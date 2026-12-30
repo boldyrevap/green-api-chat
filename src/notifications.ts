@@ -63,7 +63,7 @@ export function startPolling(
   let timer = setTimeout(acquire, 0)
 
   async function acquire() {
-    if (!navigator.locks) return poll()
+    if (typeof window === 'undefined' || !navigator.locks) return poll()
     try {
       await navigator.locks.request(`green-api:${api.id}`, { ifAvailable: true }, lock => {
         if (signal.aborted) return

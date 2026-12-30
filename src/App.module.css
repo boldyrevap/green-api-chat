@@ -6,7 +6,8 @@
 }
 .card img { display: block; margin: 0 auto 15px }
 .card h1, .card p { text-align: center }
-.card p { font-size: 15px; color: var(--muted); margin: 7px 0 26px }
+.card a { white-space: nowrap }
+.card p { text-wrap: balance; font-size: 15px; color: var(--muted); margin: 7px 0 26px }
 .card fieldset { display: grid; gap: 18px; margin-bottom: 24px }
 .card [role="alert"] { margin: -8px 0 16px }
 .card summary { list-style: none; display: inline-flex; align-items: center; gap: 3px; color: #0864d7; font-size: 14px }

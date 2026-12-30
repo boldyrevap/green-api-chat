@@ -69,6 +69,17 @@ it('preserves invalid data and stops instead of draining the queue', async () =>
   expect(report).toHaveBeenCalledWith(expect.stringContaining('оставлено'))
 })
 
+it('never acknowledges a message when the consumer fails', async () => {
+  vi.useFakeTimers()
+  const api = fake()
+  api.receive.mockResolvedValue(item)
+  const report = vi.fn()
+  startPolling(api, () => { throw new Error('test failure') }, report)
+  await vi.advanceTimersByTimeAsync(10000)
+  expect(api.acknowledge).not.toHaveBeenCalled()
+  expect(report).toHaveBeenCalledWith(expect.stringContaining('Приём остановлен'))
+})
+
 it('aborts in-flight receive and ignores late completion', async () => {
   vi.useFakeTimers()
   const api = fake()

@@ -65,7 +65,7 @@ function Login({ onConnect }: { onConnect: (client: Client) => void }) {
           <summary>Адрес API <Icon name="down" size={16} /></summary>
           <label>apiUrl
             <span className="field">
-              <input value={host} onChange={e => setHost(e.target.value)} placeholder="https://3100.api.green-api.com" />
+              <input value={host} onChange={e => setHost(e.target.value)} placeholder="Адрес из консоли" />
             </span>
           </label>
           <small>Сверьте адрес с карточкой инстанса.</small>
