@@ -76,7 +76,7 @@ export function Messenger({ clients, onConnect, onDisconnect }: {
               <span className={styles.preview}>
                 <strong>{title(chat)}<span className={styles.srOnly}> · {chat.provider}</span></strong>
                 <span data-unread={chat.unread > 0}>{chat.draft && !chat.sending ? <><em>Черновик · </em>{chat.draft}</> :
-                  last ? (last.outgoing ? 'Вы: ' : '') + last.text : 'Открыть чат'}</span>
+                  last ? (last.outgoing ? 'Вы: ' : '') + last.text : chat.provider}</span>
               </span>
               <span className={styles.meta}>
                 {last && <time>{clock.format(last.time)}</time>}

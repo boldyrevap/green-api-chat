@@ -88,6 +88,7 @@ export function createClient(id: string, token: string, apiUrl: string, provider
       }
       const settings = await request('getSettings', 'GET')
       if (!record(settings)) throw invalid()
+      // Older WhatsApp settings may omit typeInstance.
       if ((settings.typeInstance ?? 'whatsapp') !== instanceTypes[provider]) {
         throw new ApiError('Инстанс относится к другому мессенджеру. Проверьте выбор.')
       }

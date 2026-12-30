@@ -68,7 +68,8 @@ export function chatsReducer(state: State, action: Action): State {
     case 'create': {
       const { provider, contact } = action
       const chats = joinDirectory(state.chats, provider, [contact])
-      const chat = chats.find(c => aliases(c.provider, c).includes(provider + ':' + contact.id))!
+      const matches = aliases(provider, contact)
+      const chat = chats.find(c => aliases(c.provider, c).some(key => matches.includes(key)))!
       return { active: chat.key, chats: [{ ...chat, unread: 0 }, ...chats.filter(c => c !== chat)] }
     }
     case 'disconnect': {
