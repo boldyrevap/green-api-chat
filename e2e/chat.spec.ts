@@ -18,7 +18,7 @@ async function setup(page: Page) {
   const server = {
     queue: [] as ReturnType<typeof incoming>[],
     sent: [] as { chatId: string; message: string }[],
-    deleted: [] as number[],
+    deleted: [] as number[], receives: 0,
     failSend: false, failReceive: false, lookups: 0,
   }
   await page.route('https://*.green-api.com/**', async route => {
@@ -37,6 +37,7 @@ async function setup(page: Page) {
         if (server.failSend) return route.abort()
         return reply({ idMessage: 'sent-' + server.sent.length })
       case 'receiveNotification':
+        server.receives++
         if (server.failReceive) {
           server.failReceive = false
           return route.abort()
@@ -161,6 +162,22 @@ test('wraps long words, enforces the limit and respects reading position', async
   expect(await log.evaluate(el => el.scrollTop)).toBe(0)
   await jump.click()
   await expect(jump).toBeHidden()
+})
+
+test('a second tab waits for exclusive access to the instance', async ({ context, page }) => {
+  const first = await setup(page)
+  await login(page)
+  await expect.poll(() => first.receives).toBeGreaterThan(0)
+  const other = await context.newPage()
+  const second = await setup(other)
+  await login(other)
+  await expect(other.getByRole('alert')).toContainText('другой вкладке')
+  expect(second.receives).toBe(0)
+  await page.getByRole('button', { name: 'Отключиться' }).click()
+  second.queue.push(incoming(1, '101', 'Мира', 'Теперь здесь'))
+  await expect(other.getByText('Теперь здесь')).toBeVisible()
+  await expect(other.getByRole('alert')).toHaveCount(0)
+  await other.close()
 })
 
 test('synthetic conversation for visual review', async ({ page, isMobile }, info) => {

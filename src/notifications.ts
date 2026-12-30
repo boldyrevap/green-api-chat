@@ -15,7 +15,7 @@ const serviceEvents = new Set([
 ])
 const nonText = new Set([
   'imageMessage', 'videoMessage', 'documentMessage', 'audioMessage', 'stickerMessage',
-  'locationMessage', 'contactMessage', 'reactionMessage', 'pollMessage',
+  'locationMessage', 'contactMessage', 'reactionMessage', 'pollMessage', 'editedMessage', 'deletedMessage',
 ])
 
 function unsupported(): never {
@@ -36,7 +36,8 @@ export function parseEvent(body: unknown, instanceId: string): Message | null {
   let text: unknown
   if (data.typeMessage === 'textMessage' && record(data.textMessageData)) {
     text = data.textMessageData.textMessage
-  } else if (data.typeMessage === 'extendedTextMessage' && record(data.extendedTextMessageData)) {
+  } else if ((data.typeMessage === 'extendedTextMessage' || data.typeMessage === 'quotedMessage') &&
+             record(data.extendedTextMessageData)) {
     text = data.extendedTextMessageData.text
   }
   if (typeof text !== 'string' || !text || typeof idMessage !== 'string' || !idMessage ||
@@ -59,7 +60,27 @@ export function startPolling(
   const { signal } = controller
   let failures = 0
   // Defer the first request so StrictMode can cancel its probe mount.
-  let timer = setTimeout(poll, 0)
+  let timer = setTimeout(acquire, 0)
+
+  async function acquire() {
+    if (!navigator.locks) return poll()
+    try {
+      await navigator.locks.request(`green-api:${api.id}`, { ifAvailable: true }, lock => {
+        if (signal.aborted) return
+        if (!lock) {
+          report('Чаты открыты в другой вкладке. Для приёма здесь отключитесь там.')
+          timer = setTimeout(acquire, 2000)
+          return
+        }
+        report('')
+        void poll()
+        return new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }))
+      })
+    } catch {
+      if (!signal.aborted) report('Не удалось начать приём. Проверьте разрешения браузера и переподключитесь.')
+    }
+  }
+
   async function poll() {
     try {
       const item = await api.receive(signal)
@@ -79,6 +100,7 @@ export function startPolling(
     } catch (error) {
       if (signal.aborted) return
       if (!(error instanceof ApiError) || !error.retryable) {
+        controller.abort()
         report(`Приём остановлен. ${errorText(error)} Переподключитесь после проверки.`)
         return
       }

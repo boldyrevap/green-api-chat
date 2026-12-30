@@ -1,4 +1,5 @@
 import { useEffect, useReducer, useRef, useState, type SubmitEvent } from 'react'
+import { flushSync } from 'react-dom'
 import { errorText, normalizePhone, type Client } from './api'
 import { chatsReducer, type Chat } from './chats'
 import { startPolling } from './notifications'
@@ -14,7 +15,10 @@ export function Messenger({ api, onDisconnect }: { api: Client; onDisconnect: ()
   const active = state.chats.find(c => c.id === state.active)
   const selected = useRef<HTMLButtonElement>(null)
 
-  useEffect(() => startPolling(api, message => dispatch({ type: 'message', message }), setStatus), [api])
+  useEffect(() => startPolling(api, message => {
+    // Commit the text to the local conversation before acknowledging the receipt.
+    flushSync(() => dispatch({ type: 'message', message }))
+  }, setStatus), [api])
 
   async function send(chat: Chat) {
     const text = chat.draft.trim()

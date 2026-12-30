@@ -34,6 +34,8 @@ it('keeps a quick reply after a send in the same second and inserts older histor
 it('parses text with URLs, filters known events and rejects foreign notifications', () => {
   const messageData = { typeMessage: 'extendedTextMessage', extendedTextMessageData: { text: 'https://example.org' } }
   expect(parseEvent({ ...body, messageData }, '1')?.text).toBe('https://example.org')
+  expect(parseEvent({ ...body, messageData: { ...messageData, typeMessage: 'quotedMessage' } }, '1')?.text)
+    .toBe('https://example.org')
   expect(parseEvent({ typeWebhook: 'outgoingMessageStatus' }, '1')).toBeNull()
   expect(() => parseEvent({ ...body, instanceData: { idInstance: 2 } }, '1')).toThrow()
 })
