@@ -1,3 +1,5 @@
+export const messageLimit = 4000
+
 export class ApiError extends Error {
   constructor(message: string, readonly retryable = false) {
     super(message)
@@ -73,7 +75,7 @@ export function createClient(id: string, token: string, apiUrl: string) {
       const data = await request('getStateInstance', 'GET')
       if (!record(data)) throw invalid()
       switch (data.stateInstance) {
-        case 'authorized': return
+        case 'authorized': break
         case 'notAuthorized':
         case 'pendingPassword': throw new ApiError('Завершите вход в MAX в консоли GREEN-API.')
         case 'starting': throw new ApiError('Инстанс запускается. Попробуйте через несколько минут.')
@@ -81,9 +83,15 @@ export function createClient(id: string, token: string, apiUrl: string) {
         case 'suspended': throw new ApiError('MAX ограничил доступ. Проверьте статус в консоли.')
         default: throw invalid()
       }
+      const settings = await request('getSettings', 'GET')
+      if (!record(settings)) throw invalid()
+      if (settings.typeInstance !== 'v3') throw new ApiError('Нужен тестовый инстанс MAX.')
+      if (settings.webhookUrl || settings.incomingWebhook !== 'yes') {
+        throw new ApiError('Для HTTP API нужен пустой webhookUrl и включённые входящие сообщения.')
+      }
     },
-    async checkAccount(phone: string) {
-      const data = await request('checkAccount', 'POST', { body: { phoneNumber: Number(phone) } })
+    async checkAccount(phone: string, signal?: AbortSignal) {
+      const data = await request('checkAccount', 'POST', { signal, body: { phoneNumber: Number(phone) } })
       if (!record(data)) throw invalid()
       if (data.exist === false) throw new ApiError('Аккаунт MAX с этим номером не найден.')
       if (data.exist !== true || typeof data.chatId !== 'string' || !/^\d+$/.test(data.chatId)) throw invalid()

@@ -24,7 +24,8 @@ it('restricts the API origin and credential path segments', () => {
 it('uses the console host and the MAX HTTP contract', async () => {
   const mock = vi.fn()
   vi.stubGlobal('fetch', mock)
-  for (const result of [{ stateInstance: 'authorized' }, { exist: true, chatId: '55' },
+  for (const result of [{ stateInstance: 'authorized' },
+    { typeInstance: 'v3', incomingWebhook: 'yes' }, { exist: true, chatId: '55' },
     { idMessage: '90071992547409930' }, null, { result: true }]) {
     mock.mockResolvedValueOnce(Response.json(result))
   }
@@ -38,6 +39,7 @@ it('uses the console host and the MAX HTTP contract', async () => {
   const base = `https://3502.api.green-api.com/waInstance${id}/`
   expect(mock.mock.calls.map(([url, init]) => [url, init.method, init.body])).toEqual([
     [base + 'getStateInstance/' + token, 'GET', undefined],
+    [base + 'getSettings/' + token, 'GET', undefined],
     [base + 'checkAccount/' + token, 'POST', '{"phoneNumber":70000000001}'],
     [base + 'sendMessage/' + token, 'POST', '{"chatId":"55","message":"Текст 🪐"}'],
     [base + 'receiveNotification/' + token + '?receiveTimeout=25', 'GET', undefined],
@@ -54,6 +56,32 @@ it('sanitizes errors, handles empty replies and never retries a send', async () 
   expect(await client.receive(new AbortController().signal)).toBeNull()
   await expect(client.send('1', 'test')).rejects.toThrow(/^Нет ответа\. Проверьте сеть и адрес API\.$/)
   expect(fetcher).toHaveBeenCalledTimes(3)
+})
+
+it.each([
+  { typeInstance: 'telegram', incomingWebhook: 'yes' },
+  { typeInstance: 'v3', incomingWebhook: 'no' },
+  { typeInstance: 'v3', incomingWebhook: 'yes', webhookUrl: 'https://example.org' },
+])('rejects an incompatible instance before polling (%j)', async settings => {
+  const mock = vi.fn().mockResolvedValueOnce(Response.json({ stateInstance: 'authorized' }))
+    .mockResolvedValueOnce(Response.json(settings))
+  vi.stubGlobal('fetch', mock)
+  await expect(api().connect()).rejects.toThrow()
+  expect(mock).toHaveBeenCalledTimes(2)
+})
+
+it('cancels a dismissed lookup without closing the session', async () => {
+  const mock = vi.fn().mockImplementationOnce((_url, { signal }) => new Promise((_resolve, reject) => {
+    signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true })
+  })).mockResolvedValueOnce(Response.json({ exist: true, chatId: '5' }))
+  vi.stubGlobal('fetch', mock)
+  const client = api()
+  const lookup = new AbortController()
+  const result = client.checkAccount('70000000001', lookup.signal)
+  lookup.abort()
+  await expect(result).rejects.toThrow()
+  expect(await client.checkAccount('70000000002')).toBe('5')
+  expect(mock.mock.calls[1]?.[1].signal.aborted).toBe(false)
 })
 
 it('disconnect cancels lookup, send and receive together', async () => {

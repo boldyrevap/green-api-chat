@@ -28,6 +28,7 @@ async function setup(page: Page) {
     if (instance !== 'waInstance3100000000' || token !== 'synthetic') return route.fulfill({ status: 403 })
     switch (method) {
       case 'getStateInstance': return reply({ stateInstance: 'authorized' })
+      case 'getSettings': return reply({ typeInstance: 'v3', incomingWebhook: 'yes' })
       case 'checkAccount':
         server.lookups++
         expect(req.postDataJSON()).toEqual({ phoneNumber: 70000000001 })
@@ -85,6 +86,12 @@ async function back(page: Page, mobile: boolean) {
 
 test('credentials, lookup, multiline send, routing, deduplication, XSS and logout', async ({ page, isMobile }) => {
   const server = await setup(page)
+  await page.getByText('Адрес API').click()
+  const host = page.getByLabel('apiUrl')
+  await host.fill('https://3100.api.green-api.com.invalid')
+  await login(page)
+  await expect(page.getByRole('alert')).toContainText('HTTPS')
+  await host.fill('https://3100.api.green-api.com')
   await login(page, 'invalid')
   await expect(page.getByRole('alert')).toContainText('Проверьте')
   await login(page)

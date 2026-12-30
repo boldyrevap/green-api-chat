@@ -1,4 +1,5 @@
 import { Fragment, useLayoutEffect, useRef, useState } from 'react'
+import { messageLimit } from './api'
 import { Avatar, title, clock } from './ChatIdentity'
 import type { Chat } from './chats'
 import { Icon } from './Icon'
@@ -21,7 +22,7 @@ export function Conversation({ chat, back, change, send }: Props) {
   const { messages, draft, sending, error } = chat
   const last = messages.at(-1)
   const today = calendar.format(new Date())
-  const tooLong = draft.trim().length > 4000
+  const tooLong = draft.trim().length > messageLimit
 
   function scrollDown() {
     const element = history.current
@@ -90,7 +91,7 @@ export function Conversation({ chat, back, change, send }: Props) {
       {away && <button className={styles.jump} aria-label="К последнему сообщению" onClick={scrollDown}>
         <Icon name="down" />
       </button>}
-      {(error || tooLong) && <div role="alert">{error || 'Максимальная длина сообщения — 4000 символов.'}</div>}
+      {(error || tooLong) && <div role="alert">{error || `Максимальная длина сообщения — ${messageLimit} символов.`}</div>}
       <form className={styles.composer} onSubmit={event => {
         event.preventDefault()
         send()

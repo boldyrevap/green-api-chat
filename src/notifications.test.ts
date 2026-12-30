@@ -4,6 +4,7 @@ import { chatsReducer } from './chats'
 import { parseEvent, startPolling } from './notifications'
 
 const body = {
+  instanceData: { idInstance: 1, typeInstance: 'v3' },
   typeWebhook: 'incomingMessageReceived', timestamp: 1800000000, idMessage: '100',
   senderData: { chatId: '1' },
   messageData: { typeMessage: 'textMessage', textMessageData: { textMessage: 'Привет' } },
@@ -36,7 +37,7 @@ it('parses text with URLs, filters known events and rejects foreign notification
   expect(parseEvent({ ...body, messageData }, '1')?.text).toBe('https://example.org')
   expect(parseEvent({ ...body, messageData: { ...messageData, typeMessage: 'quotedMessage' } }, '1')?.text)
     .toBe('https://example.org')
-  expect(parseEvent({ typeWebhook: 'outgoingMessageStatus' }, '1')).toBeNull()
+  expect(parseEvent({ ...body, typeWebhook: 'outgoingMessageStatus' }, '1')).toBeNull()
   expect(() => parseEvent({ ...body, instanceData: { idInstance: 2 } }, '1')).toThrow()
 })
 
@@ -56,6 +57,20 @@ it('awaits processing and deletion, then recovers after a failed acknowledgement
   expect(report).toHaveBeenLastCalledWith('')
   stop()
 })
+
+it.each([undefined, { idInstance: 2 }, { idInstance: 1, typeInstance: 'telegram' }])(
+  'leaves notifications without matching instance information untouched (%j)', async instanceData => {
+    vi.useFakeTimers()
+    const api = fake()
+    api.receive.mockResolvedValue({ ...item, body: { ...body, instanceData } })
+    const accept = vi.fn()
+    startPolling(api, accept, vi.fn())
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(accept).not.toHaveBeenCalled()
+    expect(api.acknowledge).not.toHaveBeenCalled()
+    expect(api.receive).toHaveBeenCalledTimes(1)
+  },
+)
 
 it('preserves invalid data and stops instead of draining the queue', async () => {
   vi.useFakeTimers()

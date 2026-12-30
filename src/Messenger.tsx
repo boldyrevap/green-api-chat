@@ -1,6 +1,6 @@
 import { useEffect, useReducer, useRef, useState, type SubmitEvent } from 'react'
 import { flushSync } from 'react-dom'
-import { errorText, normalizePhone, type Client } from './api'
+import { errorText, messageLimit, normalizePhone, type Client } from './api'
 import { chatsReducer, type Chat } from './chats'
 import { startPolling } from './notifications'
 import { title, Avatar, clock } from './ChatIdentity'
@@ -22,7 +22,7 @@ export function Messenger({ api, onDisconnect }: { api: Client; onDisconnect: ()
 
   async function send(chat: Chat) {
     const text = chat.draft.trim()
-    if (!text || chat.sending || text.length > 4000) return
+    if (!text || chat.sending || text.length > messageLimit) return
     const { id } = chat
     dispatch({ type: 'sending', id })
     try {
@@ -98,13 +98,17 @@ function NewChat({ api, close, open }: {
   api: Client; close: () => void; open: (id: string, phone: string) => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
+  const lookup = useRef<AbortController | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   useEffect(() => {
     const element = dialog.current!
     element.showModal()
     element.querySelector('input')?.focus()
-    return () => element.close()
+    return () => {
+      lookup.current?.abort()
+      element.close()
+    }
   }, [])
 
   async function submit(event: SubmitEvent<HTMLFormElement>) {
@@ -114,10 +118,13 @@ function NewChat({ api, close, open }: {
     if (!phone) return setError('Введите полный номер с кодом +7 или +375.')
     setBusy(true)
     setError('')
+    const controller = new AbortController()
+    lookup.current = controller
     try {
-      const chatId = await api.checkAccount(phone)
-      if (dialog.current?.open) open(chatId, phone)
+      const chatId = await api.checkAccount(phone, controller.signal)
+      if (!controller.signal.aborted) open(chatId, phone)
     } catch (reason) {
+      if (controller.signal.aborted) return
       setError(errorText(reason))
       setBusy(false)
     }
