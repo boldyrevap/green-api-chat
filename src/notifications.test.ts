@@ -1,0 +1,76 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import { ApiError } from './api'
+import { chatsReducer } from './chats'
+import { parseEvent, startPolling } from './notifications'
+
+const body = {
+  typeWebhook: 'incomingMessageReceived', timestamp: 1800000000, idMessage: '100',
+  senderData: { chatId: '1' },
+  messageData: { typeMessage: 'textMessage', textMessageData: { textMessage: 'Привет' } },
+}
+const item = { receiptId: 7, body }
+const fake = () => ({ id: '1', receive: vi.fn(), acknowledge: vi.fn() })
+afterEach(() => { vi.useRealTimers() })
+
+it('routes by chat ID, deduplicates per chat and preserves the active draft', () => {
+  const message = parseEvent(body, '1')!
+  const selected = chatsReducer({ chats: [] }, { type: 'select', id: '2' })
+  const draft = chatsReducer(selected, { type: 'draft', id: '2', draft: 'test' })
+  const state = chatsReducer(draft, { type: 'message', message })
+  expect(chatsReducer(state, { type: 'message', message })).toBe(state)
+  expect(state).toMatchObject({ active: '2', chats: [{ unread: 1 }, { draft: 'test' }] })
+  expect(chatsReducer(state, { type: 'select', id: '1' }).chats[0]?.unread).toBe(0)
+})
+
+it('parses text with URLs, filters known events and rejects foreign notifications', () => {
+  const messageData = { typeMessage: 'extendedTextMessage', extendedTextMessageData: { text: 'https://example.org' } }
+  expect(parseEvent({ ...body, messageData }, '1')?.text).toBe('https://example.org')
+  expect(parseEvent({ typeWebhook: 'outgoingMessageStatus' }, '1')).toBeNull()
+  expect(() => parseEvent({ ...body, instanceData: { idInstance: 2 } }, '1')).toThrow()
+})
+
+it('awaits processing and deletion, then recovers after a failed acknowledgement', async () => {
+  vi.useFakeTimers()
+  const api = fake()
+  api.receive.mockResolvedValueOnce(item).mockResolvedValueOnce(item).mockResolvedValue(null)
+  api.acknowledge.mockRejectedValueOnce(new ApiError('offline', true))
+  const accept = vi.fn()
+  const report = vi.fn()
+  const stop = startPolling(api, accept, report)
+  await vi.advanceTimersByTimeAsync(999)
+  expect(api.receive).toHaveBeenCalledTimes(1)
+  expect(accept.mock.invocationCallOrder[0]).toBeLessThan(api.acknowledge.mock.invocationCallOrder[0]!)
+  await vi.advanceTimersByTimeAsync(151)
+  expect(api.acknowledge).toHaveBeenCalledTimes(2)
+  expect(report).toHaveBeenLastCalledWith('')
+  stop()
+})
+
+it('preserves invalid data and stops instead of draining the queue', async () => {
+  vi.useFakeTimers()
+  const api = fake()
+  api.receive.mockResolvedValue({ ...item, body: { ...body, messageData: {} } })
+  const report = vi.fn()
+  startPolling(api, vi.fn(), report)
+  await vi.advanceTimersByTimeAsync(60000)
+  expect(api.acknowledge).not.toHaveBeenCalled()
+  expect(api.receive).toHaveBeenCalledTimes(1)
+  expect(report).toHaveBeenCalledWith(expect.stringContaining('оставлено'))
+})
+
+it('aborts in-flight receive and ignores late completion', async () => {
+  vi.useFakeTimers()
+  const api = fake()
+  const pending = Promise.withResolvers<unknown>()
+  api.receive.mockReturnValue(pending.promise)
+  const accept = vi.fn()
+  const stop = startPolling(api, accept, vi.fn())
+  await vi.advanceTimersByTimeAsync(60000)
+  expect(api.receive).toHaveBeenCalledTimes(1)
+  stop()
+  expect(api.receive.mock.calls[0]?.[0].aborted).toBe(true)
+  pending.resolve(item)
+  await vi.advanceTimersByTimeAsync(10000)
+  expect(accept).not.toHaveBeenCalled()
+  expect(api.acknowledge).not.toHaveBeenCalled()
+})
