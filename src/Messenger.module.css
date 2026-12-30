@@ -1,0 +1,44 @@
+.app { height: 100dvh; display: flex; flex-direction: column }
+.shell { flex: 1; min-height: 0; display: grid; grid-template-columns: clamp(320px, 28vw, 420px) minmax(0, 1fr) }
+.sidebar { background: white; border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0 }
+.top, .session, .dialog header { display: flex; align-items: center; gap: 12px }
+.top { padding: 14px 21px; min-height: 76px }
+.top h1 { font-size: 24px }
+.top button, .dialog header button, .session button { margin-left: auto; width: 44px; height: 44px; border-radius: 50% }
+.action { background: #eaf3ff; color: var(--blue) }
+.action:hover { background: #dcedff }
+.list { flex: 1; padding: 0 10px 8px; overflow-y: auto }
+.row { display: flex; width: 100%; padding: 14px 12px; text-align: left; gap: 13px; border-radius: 18px; margin: 3px 0 }
+.row:hover, .session button:hover, .dialog header button:hover { background: #f3f6fa }
+.row[aria-current="true"] { background: #e7f1ff }
+.avatar {
+  display: grid; place-items: center; border-radius: 50%; width: 50px; height: 50px; color: white; flex: none;
+  font-size: 18px; font-weight: 700; text-transform: uppercase; letter-spacing: -.5px;
+}
+.preview { display: grid; min-width: 0; flex: 1; gap: 4px }
+.preview > * { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.preview > span { font-size: 14px; color: #647189; font-weight: 500 }
+.preview em { color: #b83d4c; font-style: normal }
+.meta { display: flex; flex-direction: column; align-self: stretch; gap: 6px; align-items: flex-end; color: var(--muted); font-size: 12px; font-weight: 550 }
+.meta b { min-width: 21px; text-align: center; border-radius: 16px; background: var(--blue); padding: 2px 6px; color: white }
+.session { padding: 10px 18px 10px 26px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; font-weight: 600 }
+.light { width: 9px; height: 9px; border-radius: 50%; background: #18b880; box-shadow: 0 0 0 4px #e1faf0 }
+.light[data-error="true"] { background: #ef9825; box-shadow: 0 0 0 4px #fff4e1 }
+.status { padding: 10px 16px; text-align: center; background: #fff1e9 }
+.start { display: grid; place-items: center; background: var(--wallpaper) }
+.start span { padding: 12px 21px; background: #ffffffed; border-radius: 30px; color: #41526f; font-weight: 500 }
+.start button, .empty button { color: #005dcc; font-weight: 650 }
+.empty { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px; color: var(--muted) }
+.empty strong { margin-top: 10px; font-weight: 600 }
+.empty button { padding: 10px }
+.dialog { border: 0; padding: 25px 28px 30px; width: min(390px, 92vw); border-radius: 28px; color: inherit; box-shadow: 0 16px 70px #112c5524 }
+.dialog::backdrop { background: #0c19395c; backdrop-filter: blur(6px) }
+.dialog header button { margin-right: -8px; color: var(--muted) }
+.dialog form { display: grid; gap: 22px }
+@media (max-width: 720px) {
+  .shell { display: flex }
+  .sidebar, .shell > section { width: 100%; border: none }
+  .shell[data-active="true"] .sidebar, .start { display: none }
+  .session { padding-bottom: max(10px, env(safe-area-inset-bottom)) }
+  .top { padding: 12px 16px; min-height: 68px }
+}

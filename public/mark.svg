@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80">
+  <defs>
+    <linearGradient id="sky" x2=".95" y2=".6">
+      <stop stop-color="#00d6ff"/><stop offset=".48" stop-color="#1463ff"/><stop offset="1" stop-color="#8319ec"/>
+    </linearGradient>
+    <radialGradient id="light" cx=".2" cy=".9" r=".75">
+      <stop stop-color="#1ad9ff"/><stop offset=".76" stop-color="#1768ff" stop-opacity="0"/>
+    </radialGradient>
+    <path id="bubble" fill-rule="evenodd" d="M39 3C18 3 3 19 3 40c0 11 4 16 4 29 0 7 6 9 12 5l6-3a37 37 0 1 0 14-68Zm1 18a19 19 0 0 1 0 38c-4 0-7-1-9-2l-6 3-2-9c-7-15 2-30 17-30Z"/>
+  </defs>
+  <use href="#bubble" fill="url(#sky)"/><use href="#bubble" fill="url(#light)"/>
+</svg>
