@@ -6,7 +6,7 @@ import { App } from './App'
 
 it('starts exactly one long poll under StrictMode and clears the session on logout', async () => {
   const mock = vi.fn().mockResolvedValueOnce(Response.json({ stateInstance: 'authorized' }))
-    .mockResolvedValueOnce(Response.json({ typeInstance: 'v3', incomingWebhook: 'yes' }))
+    .mockResolvedValueOnce(Response.json({ typeInstance: 'v3', incomingWebhook: 'yes', webhookUrl: '' }))
     .mockImplementation(() => new Promise(() => {}))
   vi.stubGlobal('fetch', mock)
   render(<StrictMode><App /></StrictMode>)

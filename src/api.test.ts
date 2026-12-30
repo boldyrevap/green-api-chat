@@ -14,6 +14,9 @@ it.each([
 
 it('restricts the API origin and credential path segments', () => {
   expect(suggestedUrl(id)).toBe(host)
+  expect(createClient('310000001', token, host).id).toBe('310000001')
+  expect(() => createClient('0', token, host)).toThrow()
+  expect(() => createClient('9007199254740993', token, host)).toThrow()
   for (const bad of [host + '.invalid', host + '@example.org', 'http://api.green-api.com', host + '/path']) {
     expect(() => createClient(id, token, bad)).toThrow()
   }
@@ -25,7 +28,7 @@ it('uses the console host and the MAX HTTP contract', async () => {
   const mock = vi.fn()
   vi.stubGlobal('fetch', mock)
   for (const result of [{ stateInstance: 'authorized' },
-    { typeInstance: 'v3', incomingWebhook: 'yes' }, { exist: true, chatId: '55' },
+    { typeInstance: 'v3', incomingWebhook: 'yes', webhookUrl: '' }, { exist: true, chatId: '55' },
     { idMessage: '90071992547409930' }, null, { result: true }]) {
     mock.mockResolvedValueOnce(Response.json(result))
   }
@@ -60,7 +63,8 @@ it('sanitizes errors, handles empty replies and never retries a send', async () 
 
 it.each([
   { typeInstance: 'telegram', incomingWebhook: 'yes' },
-  { typeInstance: 'v3', incomingWebhook: 'no' },
+  { typeInstance: 'v3', incomingWebhook: 'no', webhookUrl: '' },
+  { typeInstance: 'v3', incomingWebhook: 'yes' },
   { typeInstance: 'v3', incomingWebhook: 'yes', webhookUrl: 'https://example.org' },
 ])('rejects an incompatible instance before polling (%j)', async settings => {
   const mock = vi.fn().mockResolvedValueOnce(Response.json({ stateInstance: 'authorized' }))
@@ -103,4 +107,16 @@ it('rejects unauthorized instances, missing users and negative acknowledgements'
   await expect(client.connect()).rejects.toThrow(/Завершите вход/)
   await expect(client.checkAccount('70000000000')).rejects.toThrow(/не найден/)
   await expect(client.acknowledge(1, new AbortController().signal)).rejects.toMatchObject({ retryable: true })
+})
+
+it('distinguishes quota and account availability from an unknown phone', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(Response.json({ status: false }))
+    .mockResolvedValueOnce(new Response(null, { status: 469 }))
+    .mockResolvedValueOnce(new Response(null, { status: 466 }))
+    .mockResolvedValueOnce(new Response(null, { status: 403 })))
+  const client = api()
+  await expect(client.checkAccount('70000000001')).rejects.toThrow(/статус/)
+  await expect(client.checkAccount('70000000001')).rejects.toThrow(/лимит проверок/)
+  await expect(client.send('1', 'A')).rejects.toThrow(/лимит тарифа/)
+  await expect(client.send('1', 'B')).rejects.toThrow(/Отправка запрещена/)
 })

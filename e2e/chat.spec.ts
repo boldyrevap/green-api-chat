@@ -5,7 +5,7 @@ function incoming(receiptId: number, chatId: string, chatName: string, textMessa
     receiptId,
     body: {
       typeWebhook: 'incomingMessageReceived',
-      instanceData: { idInstance: 3100000000 },
+      instanceData: { idInstance: 3100000000, typeInstance: 'v3' },
       timestamp: Math.floor(now / 1000) - 60 * minutes,
       idMessage: String(receiptId),
       senderData: { chatId, chatName },
@@ -19,6 +19,7 @@ async function setup(page: Page) {
     queue: [] as ReturnType<typeof incoming>[],
     sent: [] as { chatId: string; message: string }[],
     deleted: [] as number[], receives: 0,
+    holdSend: undefined as Promise<void> | undefined,
     failSend: false, failReceive: false, lookups: 0,
   }
   await page.route('https://*.green-api.com/**', async route => {
@@ -28,13 +29,14 @@ async function setup(page: Page) {
     if (instance !== 'waInstance3100000000' || token !== 'synthetic') return route.fulfill({ status: 403 })
     switch (method) {
       case 'getStateInstance': return reply({ stateInstance: 'authorized' })
-      case 'getSettings': return reply({ typeInstance: 'v3', incomingWebhook: 'yes' })
+      case 'getSettings': return reply({ typeInstance: 'v3', incomingWebhook: 'yes', webhookUrl: '' })
       case 'checkAccount':
         server.lookups++
         expect(req.postDataJSON()).toEqual({ phoneNumber: 70000000001 })
         return reply({ exist: true, chatId: '101' })
       case 'sendMessage':
         server.sent.push(req.postDataJSON())
+        if (server.holdSend) await server.holdSend
         if (server.failSend) return route.abort()
         return reply({ idMessage: 'sent-' + server.sent.length })
       case 'receiveNotification':
@@ -230,4 +232,36 @@ test('synthetic conversation for visual review', async ({ page, isMobile }, info
   await capture('chat')
   await back(page, isMobile)
   if (isMobile) await capture('list')
+})
+
+test('a late send result stays in its own chat and preserves the other draft', async ({ page, isMobile }) => {
+  const server = await setup(page)
+  await login(page)
+  await create(page)
+  server.queue.push(incoming(1, '202', 'Анна', 'Привет'))
+  await expect.poll(() => server.deleted).toEqual([1])
+  const field = page.getByRole('textbox', { name: 'Сообщение' })
+  const log = page.getByRole('log')
+  const gate = Promise.withResolvers<void>()
+  server.holdSend = gate.promise
+  try {
+    await field.fill('Первый чат')
+    await field.press('Enter')
+    await expect.poll(() => server.sent).toEqual([{ chatId: '101', message: 'Первый чат' }])
+    await back(page, isMobile)
+    await page.getByRole('button', { name: /Анна/ }).click()
+    await field.fill('Второй чат')
+  } finally {
+    gate.resolve()
+  }
+  await back(page, isMobile)
+  const first = page.getByRole('button', { name: /70000000001/ })
+  await expect(first).toContainText('Вы: Первый чат')
+  await page.getByRole('button', { name: /Анна/ }).click()
+  await expect(field).toHaveValue('Второй чат')
+  await expect(log).not.toContainText('Первый чат')
+  await back(page, isMobile)
+  await first.click()
+  await expect(log).toContainText('Первый чат')
+  await expect(field).toHaveValue('')
 })
