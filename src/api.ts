@@ -27,7 +27,10 @@ export function suggestedUrl(id: string) {
   return /^\d{4}/.test(id) ? `https://${id.slice(0, 4)}.api.green-api.com` : ''
 }
 
-function httpError(status: number) {
+function httpError(status: number, method: string) {
+  if (status === 403 && method === 'sendMessage') return new ApiError('Отправка запрещена. Проверьте доступ и статус инстанса.')
+  if (status === 466) return new ApiError('Достигнут лимит тарифа. Проверьте инстанс в консоли.')
+  if (status === 469) return new ApiError('Достигнут лимит проверок номера. Попробуйте позже.')
   if ([401, 403, 404].includes(status)) return new ApiError('Проверьте idInstance, токен и адрес API.')
   if (status === 429) return new ApiError('Слишком много запросов. Попробуйте позже.', true)
   if (status >= 500 || status === 408) return new ApiError('Сервис временно недоступен.', true)
@@ -37,7 +40,9 @@ function httpError(status: number) {
 const invalid = () => new ApiError('Получен неожиданный ответ GREEN-API.')
 
 export function createClient(id: string, token: string, apiUrl: string, provider: Provider = 'MAX') {
-  if (!/^\d{10}$/.test(id)) throw new ApiError('Введите 10 цифр idInstance.')
+  if (!/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id))) {
+    throw new ApiError('Введите числовой idInstance из консоли.')
+  }
   if (!/^[a-zA-Z0-9_-]+$/.test(token)) throw new ApiError('Введите apiTokenInstance из консоли.')
   if (!/^https:\/\/(?:\d{4}\.)?api\.green-api\.com\/?$/.test(apiUrl)) {
     throw new ApiError('Укажите HTTPS-адрес apiUrl из консоли GREEN-API.')
@@ -58,7 +63,7 @@ export function createClient(id: string, token: string, apiUrl: string, provider
         credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
         ...(body && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
       })
-      if (!response.ok) throw httpError(response.status)
+      if (!response.ok) throw httpError(response.status, method)
       raw = await response.text()
     } catch (error) {
       if (error instanceof ApiError) throw error
@@ -89,11 +94,14 @@ export function createClient(id: string, token: string, apiUrl: string, provider
       }
       const settings = await request('getSettings', 'GET')
       if (!record(settings)) throw invalid()
-      // Older WhatsApp settings may omit typeInstance.
-      if ((settings.typeInstance ?? 'whatsapp') !== instanceTypes[provider]) {
+      // The WhatsApp GetSettings example omits typeInstance. Require its account fields and address.
+      const legacyWhatsApp = provider === 'WhatsApp' && settings.typeInstance === undefined &&
+        typeof settings.typeAccount === 'string' && typeof settings.countryInstance === 'string' &&
+        typeof settings.wid === 'string' && /^\d+@(?:c\.us|lid)$/.test(settings.wid)
+      if (!legacyWhatsApp && settings.typeInstance !== instanceTypes[provider]) {
         throw new ApiError('Инстанс относится к другому мессенджеру. Проверьте выбор.')
       }
-      if (settings.webhookUrl || settings.incomingWebhook !== 'yes') {
+      if (settings.webhookUrl !== '' || settings.incomingWebhook !== 'yes') {
         throw new ApiError('Для HTTP API нужен пустой webhookUrl и включённые входящие сообщения.')
       }
     },
@@ -106,11 +114,15 @@ export function createClient(id: string, token: string, apiUrl: string, provider
         const wa = provider === 'WhatsApp'
         const raw = wa ? entry.id : entry.chatId
         if (typeof raw !== 'string') continue
-        const id = wa ? entry.newChatId || (/^\d+$/.test(raw) ? raw + '@c.us' : raw) : raw
-        if (!validChatId(provider, id) || id.startsWith('-') || id.endsWith('@g.us')) continue
+        const original = wa && /^\d+$/.test(raw) ? raw + '@c.us' : raw
+        if (!validChatId(provider, original) || original.endsWith('@g.us')) continue
+        const id = wa && typeof entry.newChatId === 'string' && /^\d+@lid$/.test(entry.newChatId)
+          ? entry.newChatId : original
+        if (id.startsWith('-')) continue
         const phone = wa ? raw.match(/^(\d+)(?:@c\.us)?$/)?.[1] :
           entry.phoneNumber && /^\d+$/.test(String(entry.phoneNumber)) ? String(entry.phoneNumber) : undefined
-        contacts.push({ id, phone, name: typeof entry.name === 'string' ? entry.name : undefined })
+        const previousIds = wa && raw !== id && /^\d+@lid$/.test(raw) ? [raw] : undefined
+        contacts.push({ id, phone, previousIds, name: typeof entry.name === 'string' ? entry.name : undefined })
       }
       return contacts
     },
@@ -119,9 +131,10 @@ export function createClient(id: string, token: string, apiUrl: string, provider
       const data = wa ? await request('checkWhatsapp', 'POST', { signal, body: { chatId: phone + '@c.us' } })
         : await request('checkAccount', 'POST', { signal, body: { phoneNumber: Number(phone) } })
       if (!record(data)) throw invalid()
+      if (data.status === false) throw new ApiError('Не удалось проверить номер. Проверьте статус инстанса в консоли.')
       const exists = wa ? data.existsWhatsapp ?? data.exist : data.exist
       if (exists === false) throw new ApiError(`Аккаунт ${provider} с этим номером не найден.`)
-      const chatId = wa && !data.chatId ? phone + '@c.us' : data.chatId
+      const chatId = data.chatId
       if (exists !== true || !validChatId(provider, chatId) || chatId.startsWith('-') || chatId.endsWith('@g.us')) {
         throw invalid()
       }

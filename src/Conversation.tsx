@@ -1,4 +1,4 @@
-import { Fragment, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, memo, useLayoutEffect, useRef, useState } from 'react'
 import { Avatar, title, clock } from './ChatIdentity'
 import { limits } from './providers'
 import type { Chat } from './chats'
@@ -19,7 +19,9 @@ export function Conversation({ chat, back, change, send }: Props) {
   const input = useRef<HTMLTextAreaElement>(null)
   const pinned = useRef(true)
   const [away, setAway] = useState(false)
-  const { messages, draft, sending, error } = chat
+  const { messages, error } = chat
+  const sending = Boolean(chat.pending?.length)
+  const draft = chat.draft || chat.pending?.[0]?.draft || ''
   const last = messages.at(-1)
   const today = calendar.format(new Date())
   const limit = limits[chat.provider]
@@ -65,27 +67,7 @@ export function Conversation({ chat, back, change, send }: Props) {
         pinned.current = scrollHeight - scrollTop - clientHeight < 60
         setAway(!pinned.current)
       }}>
-      <div className={styles.stream}>
-        {!last && <span className={styles.empty}>Напишите первое сообщение</span>}
-        {messages.map((message, index) => {
-          const previous = messages[index - 1]
-          const day = calendar.format(message.time)
-          const newDay = !previous || day !== calendar.format(previous.time)
-          return <Fragment key={message.id}>
-            {newDay && <span className={styles.date}>{day === today ? 'Сегодня' : day}</span>}
-            <div className={styles.bubble} data-outgoing={message.outgoing}
-              data-grouped={!newDay && previous?.outgoing === message.outgoing}>
-              <span dir="auto">{message.text}</span>
-              <time dateTime={new Date(message.time).toISOString()}>
-                {clock.format(message.time)}
-                {message.outgoing && <span aria-label="Принято GREEN-API" title="Принято GREEN-API">
-                  <Icon name="check" size={15} />
-                </span>}
-              </time>
-            </div>
-          </Fragment>
-        })}
-      </div>
+      <MessageStream messages={messages} today={today} />
     </div>
 
     <div className={styles.bottom}>
@@ -106,10 +88,36 @@ export function Conversation({ chat, back, change, send }: Props) {
               if (!event.repeat) event.currentTarget.form?.requestSubmit()
             }
           }} />
-        <button aria-label={sending ? 'Отправляем' : 'Отправить'} disabled={sending || !draft.trim() || tooLong}>
+        <button aria-label={sending ? 'Отправляем' : 'Отправить'} disabled={sending || chat.reviewDraft || !draft.trim() || tooLong}>
           {sending ? <span className={styles.spinner} /> : <Icon name="send" size={25} />}
         </button>
       </form>
     </div>
   </section>
 }
+
+const MessageStream = memo(function MessageStream({ messages, today }: {
+  messages: Chat['messages']; today: string
+}) {
+  return <div className={styles.stream}>
+    {!messages.length && <span className={styles.empty}>Напишите первое сообщение</span>}
+    {messages.map((message, index) => {
+      const previous = messages[index - 1]
+      const day = calendar.format(message.time)
+      const newDay = !previous || day !== calendar.format(previous.time)
+      return <Fragment key={message.id}>
+        {newDay && <span className={styles.date}>{day === today ? 'Сегодня' : day}</span>}
+        <div className={styles.bubble} data-outgoing={message.outgoing}
+          data-grouped={!newDay && previous?.outgoing === message.outgoing}>
+          <span dir="auto">{message.text}</span>
+          <time dateTime={new Date(message.time).toISOString()}>
+            {clock.format(message.time)}
+            {message.outgoing && <span aria-label="Принято GREEN-API" title="Принято GREEN-API">
+              <Icon name="check" size={15} />
+            </span>}
+          </time>
+        </div>
+      </Fragment>
+    })}
+  </div>
+})

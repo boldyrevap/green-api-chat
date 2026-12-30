@@ -10,4 +10,4 @@ export function validChatId(provider: Provider, id: unknown): id is string {
     : /^-?\d+$/.test(id))
 }
 
-export type Contact = { id: string; name?: string; phone?: string }
+export type Contact = { id: string; name?: string; phone?: string; previousIds?: string[] }

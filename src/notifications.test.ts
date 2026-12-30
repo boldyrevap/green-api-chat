@@ -19,8 +19,8 @@ it('routes by chat ID, deduplicates per chat and preserves the active draft', ()
   const draft = chatsReducer(selected, { type: 'draft', key: 'MAX:2', draft: 'test' })
   const state = chatsReducer(draft, { type: 'message', provider: 'MAX', message })
   expect(chatsReducer(state, { type: 'message', provider: 'MAX', message })).toBe(state)
-  expect(state).toMatchObject({ active: 'MAX:2', chats: [{ unread: 1 }, { draft: 'test' }] })
-  expect(chatsReducer(state, { type: 'select', key: 'MAX:1' }).chats[0]?.unread).toBe(0)
+  expect(state).toMatchObject({ active: 'MAX:2', chats: [{ unread: [message.id] }, { draft: 'test' }] })
+  expect(chatsReducer(state, { type: 'select', key: 'MAX:1' }).chats[0]?.unread).toEqual([])
 })
 
 it('keeps a quick reply after a send in the same second and inserts older history before both', () => {
@@ -58,7 +58,10 @@ it('awaits processing and deletion, then recovers after a failed acknowledgement
   stop()
 })
 
-it.each([undefined, { idInstance: 2 }, { idInstance: 1, typeInstance: 'telegram' }])(
+it.each([
+  undefined, { idInstance: 1 }, { idInstance: 2, typeInstance: 'v3' },
+  { idInstance: [1], typeInstance: 'v3' }, { idInstance: 1, typeInstance: 'telegram' },
+])(
   'leaves notifications without matching instance information untouched (%j)', async instanceData => {
     vi.useFakeTimers()
     const api = fake()
@@ -110,4 +113,16 @@ it('aborts in-flight receive and ignores late completion', async () => {
   await vi.advanceTimersByTimeAsync(10000)
   expect(accept).not.toHaveBeenCalled()
   expect(api.acknowledge).not.toHaveBeenCalled()
+})
+
+it.each([-1, 0.1, '1', Number.MAX_SAFE_INTEGER + 1])('does not consume invalid receipt %j', async receiptId => {
+  vi.useFakeTimers()
+  const api = fake()
+  api.receive.mockResolvedValue({ ...item, receiptId })
+  const accept = vi.fn()
+  startPolling(api, accept, vi.fn())
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(accept).not.toHaveBeenCalled()
+  expect(api.acknowledge).not.toHaveBeenCalled()
+  expect(api.receive).toHaveBeenCalledTimes(1)
 })

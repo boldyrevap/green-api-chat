@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test'
-import { providers, instanceTypes, type Provider } from '../src/providers'
+const providers = ['MAX', 'WhatsApp', 'Telegram'] as const
+type Provider = typeof providers[number]
+const instanceTypes = { MAX: 'v3', WhatsApp: 'whatsapp', Telegram: 'telegram' }
 
 test('three independent accounts, overlapping IDs, filters, drafts, routing and selective logout', async ({ page, isMobile }, info) => {
   const ids = { MAX: '3100000000', WhatsApp: '1100000000', Telegram: '5100000000' }
@@ -10,6 +12,7 @@ test('three independent accounts, overlapping IDs, filters, drafts, routing and 
   const pending = new Set<string>()
   const deleted: string[] = []
   let followUp = false
+  let offline = false
   const now = new Date(2026, 11, 30, 11, 30).getTime()
   const chatId = (p: Provider) => p === 'WhatsApp' ? '123@lid' : '101'
   // All three connection logos must be available even without a separate image request.
@@ -24,18 +27,25 @@ test('three independent accounts, overlapping IDs, filters, drafts, routing and 
       ? { id, name, type: 'user' } : { chatId: id, name, type: 'user' }
     switch (method) {
       case 'getStateInstance': return reply({ stateInstance: 'authorized' })
-      case 'getSettings': return reply({ typeInstance: instanceTypes[p], incomingWebhook: 'yes' })
+      case 'getSettings': return reply({
+        incomingWebhook: 'yes', webhookUrl: '',
+        ...(p === 'WhatsApp' ? { wid: '70000000001@c.us', typeAccount: 'personal', countryInstance: 'ru' }
+          : { typeInstance: instanceTypes[p] }),
+      })
       case 'getChats': return reply([contact(chatId(p), names[p]), contact(p === 'WhatsApp' ? '456@lid' : '102', contacts[p])])
-      case 'receiveNotification': return reply(pending.has(p) ? {
-        receiptId: followUp ? 2 : 1, body: {
-          typeWebhook: 'incomingMessageReceived',
-          instanceData: { idInstance: Number(ids[p]), typeInstance: instanceTypes[p] },
-          timestamp: followUp ? now / 1000 + 60 : now / 1000 - providers.indexOf(p) * 300,
-          idMessage: followUp ? 'reply' : 'same-id',
-          senderData: { chatId: chatId(p), chatName: names[p] },
-          messageData: { typeMessage: 'textMessage', textMessageData: { textMessage: followUp ? 'Да! Я уже у входа. На какой адрес вызывать такси после съёмки?' : text[p] } },
-        },
-      } : null)
+      case 'receiveNotification': {
+        if (p === 'Telegram' && offline) return route.fulfill({ status: 503 })
+        return reply(pending.has(p) ? {
+          receiptId: followUp ? 2 : 1, body: {
+            typeWebhook: 'incomingMessageReceived',
+            instanceData: { idInstance: Number(ids[p]), typeInstance: instanceTypes[p] },
+            timestamp: followUp ? now / 1000 + 60 : now / 1000 - providers.indexOf(p) * 300,
+            idMessage: followUp ? 'reply' : 'same-id',
+            senderData: { chatId: chatId(p), chatName: names[p] },
+            messageData: { typeMessage: 'textMessage', textMessageData: { textMessage: followUp ? 'Да! Я уже у входа. На какой адрес вызывать такси после съёмки?' : text[p] } },
+          },
+        } : null)
+      }
       case 'deleteNotification':
         pending.delete(p)
         deleted.push(p)
@@ -118,6 +128,19 @@ test('three independent accounts, overlapping IDs, filters, drafts, routing and 
     return document.getElementById(id)?.localName
   })).toBe('linearGradient')
   await capture('connections')
+  await button('Закрыть').click()
+  offline = true
+  const alert = page.getByRole('alert')
+  await expect(alert).toContainText('Telegram')
+  pending.add('MAX')
+  pending.add('WhatsApp')
+  await expect.poll(() => pending.size).toBe(0)
+  await expect(alert).toContainText('Telegram')
+  offline = false
+  pending.add('Telegram')
+  await expect.poll(() => pending.size, { timeout: 10000 }).toBe(0)
+  await expect(alert).toHaveCount(0)
+  await button('Подключения').click()
   await button('Отключить WhatsApp').click()
   await expect(row('WhatsApp')).toHaveCount(0)
   await expect(row('MAX')).toBeVisible()
