@@ -1,12 +1,12 @@
 import { expect, test, type Page } from '@playwright/test'
 
-function incoming(receiptId: number, chatId: string, chatName: string, textMessage: string, minutes = 0) {
+function incoming(receiptId: number, chatId: string, chatName: string, textMessage: string, minutes = 0, now = Date.now()) {
   return {
     receiptId,
     body: {
       typeWebhook: 'incomingMessageReceived',
       instanceData: { idInstance: 3100000000 },
-      timestamp: Math.floor(Date.now() / 1000) - 60 * minutes,
+      timestamp: Math.floor(now / 1000) - 60 * minutes,
       idMessage: String(receiptId),
       senderData: { chatId, chatName },
       messageData: { typeMessage: 'textMessage', textMessageData: { textMessage } },
@@ -169,16 +169,18 @@ test('synthetic conversation for visual review', async ({ page, isMobile }, info
     if (!process.env.CAPTURE) return
     await page.screenshot({ path: `docs/${info.project.name}-${screen}.png`, animations: 'disabled' })
   }
+  const baseTime = new Date(2026, 11, 30, 14, 35).getTime()
+  await page.clock.setFixedTime(baseTime)
   await capture('login')
   await login(page)
   await create(page)
   server.queue.push(
-    incoming(1, '201', 'Илья Миронов', 'Увидимся завтра!', 42),
-    incoming(2, '202', 'Полина Орлова', 'Спасибо, всё получилось 🙌', 35),
-    incoming(3, '203', 'Денис Ким', 'Отличная идея', 24),
-    incoming(4, '204', 'Соня Лебедева', 'Заберу билеты по пути', 18),
-    incoming(5, '101', 'Мира Волкова', 'Привет! Ты в субботу свободен?', 9),
-    incoming(6, '101', 'Мира Волкова', 'Давай сходим в планетарий? 🪐', 8),
+    incoming(1, '201', 'Илья Миронов', 'Увидимся завтра!', 42, baseTime),
+    incoming(2, '202', 'Полина Орлова', 'Спасибо, всё получилось 🙌', 35, baseTime),
+    incoming(3, '203', 'Денис Ким', 'Отличная идея', 24, baseTime),
+    incoming(4, '204', 'Соня Лебедева', 'Заберу билеты по пути', 18, baseTime),
+    incoming(5, '101', 'Мира Волкова', 'Привет! Ты в субботу свободен?', 9, baseTime),
+    incoming(6, '101', 'Мира Волкова', 'Давай сходим в планетарий? 🪐', 8, baseTime),
   )
   const log = page.getByRole('log')
   await expect(log).toContainText('планетарий')
@@ -188,13 +190,18 @@ test('synthetic conversation for visual review', async ({ page, isMobile }, info
     await field.press('Enter')
     await expect(log).toContainText(text)
   }
+  await page.clock.setFixedTime(baseTime + 60000)
   await send('Давай! Как раз хотел на выставку про Марс.')
   await send('Во сколько встречаемся?')
-  server.queue.push(incoming(7, '101', 'Мира Волкова', 'Сеанс в 15:00. Может, сначала выпьем кофе рядом?'))
+  await page.clock.setFixedTime(baseTime + 120000)
+  server.queue.push(incoming(7, '101', 'Мира Волкова', 'Сеанс в 15:00. Может, сначала выпьем кофе рядом?', -2, baseTime))
   await expect(log).toContainText('кофе')
+  await page.clock.setFixedTime(baseTime + 180000)
   await send('Тогда в два у входа ☕')
-  server.queue.push(incoming(8, '101', 'Мира Волкова', 'Договорились! До субботы 💫'))
+  await page.clock.setFixedTime(baseTime + 240000)
+  server.queue.push(incoming(8, '101', 'Мира Волкова', 'Договорились! До субботы 💫', -4, baseTime))
   await expect(log).toContainText('Договорились')
+  await expect(log.locator('time').last()).toHaveText('14:39')
   await field.fill('До встречи!')
   await capture('chat')
   await back(page, isMobile)

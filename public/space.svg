@@ -54,7 +54,7 @@
   <use xlink:href="#rocket" transform="translate(339 215) rotate(-32) scale(.85)"/>
   <use xlink:href="#spark" transform="translate(14 198)"/>
   <use xlink:href="#moon" transform="translate(52 239) rotate(22) scale(.8)"/>
-  <path d="M97 217q39 4 47-8m-48 18h50m-49 10q41 0 49 9M113 211v32M130 211v32" transform="rotate(-20 121 227)"/>
+  <path d="M113 219H95v16h18m16 0h18v-16h-18m-25 0v16m34 0v-16m-43-8h18m16 0h18m-26 4v8m-5 0h10" transform="rotate(-20 121 227)"/>
   <rect x="113" y="215" width="16" height="23" rx="4" transform="rotate(-20 121 227)"/>
   <use xlink:href="#spark" transform="translate(169 256)"/>
   <use xlink:href="#chat" transform="translate(207 275) rotate(-12) scale(.76)"/>

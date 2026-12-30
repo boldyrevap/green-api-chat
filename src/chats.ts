@@ -46,7 +46,10 @@ export function chatsReducer(state: State, action: Action): State {
       const sent = m.outgoing ? { sending: false, draft: '', error: undefined } : {}
       if (chat.messages.some(entry => entry.id === m.id)) return m.outgoing ? update(sent) : state
       const messages = [...chat.messages, m]
-      if ((chat.messages.at(-1)?.time ?? 0) > m.time) messages.sort((a, b) => a.time - b.time)
+      // MAX timestamps have second precision. Keep insertion order within each second.
+      const second = (entry: Message) => Math.floor(entry.time / 1000)
+      const previous = chat.messages.at(-1)
+      if (previous && second(previous) > second(m)) messages.sort((a, b) => second(a) - second(b))
       const unread = chat.unread + Number(!m.outgoing && state.active !== id)
       return { ...state, chats: promote({ ...sent, messages, unread, name: m.name || chat.name }) }
     }

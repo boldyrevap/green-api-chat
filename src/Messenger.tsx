@@ -59,7 +59,7 @@ export function Messenger({ api, onDisconnect }: { api: Client; onDisconnect: ()
               <Avatar chat={chat} />
               <span className={styles.preview}>
                 <strong>{title(chat)}</strong>
-                <span>{chat.draft && !chat.sending ? <><em>Черновик </em>{chat.draft}</> :
+                <span data-unread={chat.unread > 0}>{chat.draft && !chat.sending ? <><em>Черновик · </em>{chat.draft}</> :
                   last ? (last.outgoing ? 'Вы: ' : '') + last.text : 'Нет сообщений'}</span>
               </span>
               <span className={styles.meta}>

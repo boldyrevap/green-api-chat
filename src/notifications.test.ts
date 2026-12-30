@@ -22,6 +22,15 @@ it('routes by chat ID, deduplicates per chat and preserves the active draft', ()
   expect(chatsReducer(state, { type: 'select', id: '1' }).chats[0]?.unread).toBe(0)
 })
 
+it('keeps a quick reply after a send in the same second and inserts older history before both', () => {
+  const reply = parseEvent(body, '1')!
+  const sent = { ...reply, id: 's', outgoing: true, time: reply.time + 520 }
+  const first = chatsReducer({ chats: [] }, { type: 'message', message: sent })
+  const next = chatsReducer(first, { type: 'message', message: reply })
+  const state = chatsReducer(next, { type: 'message', message: { ...reply, id: 'old', time: reply.time - 1000 } })
+  expect(state.chats[0]?.messages.map(m => m.id)).toEqual(['old', 's', '100'])
+})
+
 it('parses text with URLs, filters known events and rejects foreign notifications', () => {
   const messageData = { typeMessage: 'extendedTextMessage', extendedTextMessageData: { text: 'https://example.org' } }
   expect(parseEvent({ ...body, messageData }, '1')?.text).toBe('https://example.org')

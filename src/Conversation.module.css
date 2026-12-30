@@ -1,4 +1,4 @@
-.chat { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: linear-gradient(#ffffff73,#ffffff73), var(--wallpaper) }
+.chat { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: linear-gradient(#ffffff89,#ffffff89), var(--wallpaper) }
 .chat header {
   display: flex; align-items: center; gap: 12px; padding: 0 26px; flex: none; height: 76px;
   background: #fffffffa; box-shadow: 0 1px 5px #2046820d; z-index: 1;
@@ -23,11 +23,12 @@
   font-size: 16px; line-height: 1.48; letter-spacing: -.15px; font-weight: 500; overflow-wrap: anywhere;
 }
 .bubble > span { white-space: pre-wrap }
-.bubble[data-grouped="true"] { margin-top: 4px }
-.bubble[data-outgoing="true"] { background: #086bf4; color: white; align-self: flex-end; border-radius: 19px 19px 6px 19px }
+.bubble[data-grouped="true"] { margin-top: 4px; border-top-left-radius: 6px }
+.bubble[data-grouped="true"][data-outgoing="true"] { border-radius: 19px 6px 6px 19px }
+.bubble[data-outgoing="true"] { background: #1067ef; color: white; align-self: flex-end; border-radius: 19px 19px 6px 19px }
 .bubble time { font-size: 11px; font-weight: 550; margin: 8px -2px -3px 12px; display: inline-flex; gap: 4px; float: right; color: var(--muted) }
 .bubble time span { display: flex; align-items: center }
-.bubble[data-outgoing="true"] time { color: #e5f1ff }
+.bubble[data-outgoing="true"] time { color: #f5faff }
 .bottom { position: relative; padding: 0 0 max(22px, env(safe-area-inset-bottom)) }
 .bottom [role="alert"] { padding: 10px 16px; margin-bottom: 8px; border-radius: 16px; background: #fff5f5 }
 .jump {
@@ -55,4 +56,8 @@
   .bottom { padding-bottom: max(12px, env(safe-area-inset-bottom)) }
   .bubble { max-width: 87%; font-size: 15px; padding: 9px 13px }
   .composer { padding: 6px 6px 6px 18px }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bubble:last-child { animation: appear .18s ease-out }
+  @keyframes appear { from { opacity: .3; transform: translateY(5px) } }
 }

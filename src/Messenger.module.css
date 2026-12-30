@@ -42,3 +42,4 @@
   .session { padding-bottom: max(10px, env(safe-area-inset-bottom)) }
   .top { padding: 12px 16px; min-height: 68px }
 }
+.preview [data-unread="true"] { color: #43536b; font-weight: 600 }

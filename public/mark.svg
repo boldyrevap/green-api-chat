@@ -6,7 +6,7 @@
     <radialGradient id="light" cx=".2" cy=".9" r=".75">
       <stop stop-color="#1ad9ff"/><stop offset=".76" stop-color="#1768ff" stop-opacity="0"/>
     </radialGradient>
-    <path id="bubble" fill-rule="evenodd" d="M39 3C18 3 3 19 3 40c0 11 4 16 4 29 0 7 6 9 12 5l6-3a37 37 0 1 0 14-68Zm1 18a19 19 0 0 1 0 38c-4 0-7-1-9-2l-6 3-2-9c-7-15 2-30 17-30Z"/>
+    <path id="bubble" fill-rule="evenodd" d="M40 3C19 3 3 19 3 40c0 10 4 17 4 29 0 7 6 9 12 5 5-3 6-2 10-1C53 81 77 63 77 40 77 19 61 3 40 3Zm0 18a19 19 0 0 1 0 38c-4 0-7-2-9-1l-4 2q-2 1-2-1l-3-12C18 34 27 21 40 21Z"/>
   </defs>
   <use href="#bubble" fill="url(#sky)"/><use href="#bubble" fill="url(#light)"/>
 </svg>
