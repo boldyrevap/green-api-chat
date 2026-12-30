@@ -12,6 +12,8 @@ test('three independent accounts, overlapping IDs, filters, drafts, routing and 
   let followUp = false
   const now = new Date(2026, 11, 30, 11, 30).getTime()
   const chatId = (p: Provider) => p === 'WhatsApp' ? '123@lid' : '101'
+  // All three connection logos must be available even without a separate image request.
+  await page.route('**/mark.svg', route => route.abort())
   await page.route('https://*.green-api.com/**', async route => {
     const req = route.request()
     const [, instance, method, token] = new URL(req.url()).pathname.split('/')
@@ -108,6 +110,13 @@ test('three independent accounts, overlapping IDs, filters, drafts, routing and 
   await button('Все').click()
   await button('Подключения').click()
   await expect(page.getByRole('button', { name: 'Отключить MAX' })).toBeVisible()
+  const logos = page.getByRole('dialog').locator('svg[width="34"]')
+  await expect(logos).toHaveCount(3)
+  await expect(logos.first()).toBeVisible()
+  expect(await logos.first().locator('path').evaluate(path => {
+    const id = path.getAttribute('fill')?.slice(5, -1) ?? ''
+    return document.getElementById(id)?.localName
+  })).toBe('linearGradient')
   await capture('connections')
   await button('Отключить WhatsApp').click()
   await expect(row('WhatsApp')).toHaveCount(0)

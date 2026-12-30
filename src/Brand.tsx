@@ -1,7 +1,21 @@
+import { useId } from 'react'
 import type { Provider } from './providers'
 
+function MaxMark({ size }: { size: number }) {
+  const gradient = useId()
+  return <svg width={size} height={size} viewBox="0 0 80 80" aria-hidden="true">
+    <defs>
+      <linearGradient id={gradient} x1="0" y1=".75" x2="1" y2=".3">
+        <stop stopColor="#10cfff" /><stop offset=".48" stopColor="#1463ff" /><stop offset="1" stopColor="#8319ec" />
+      </linearGradient>
+    </defs>
+    <path fill={`url(#${gradient})`} fillRule="evenodd"
+      d="M40 3C19 3 3 19 3 40c0 10 4 17 4 29 0 7 6 9 12 5 5-3 6-2 10-1C53 81 77 63 77 40 77 19 61 3 40 3Zm0 18a19 19 0 0 1 0 38c-4 0-7-2-9-1l-4 2q-2 1-2-1l-3-12C18 34 27 21 40 21Z" />
+  </svg>
+}
+
 export function Brand({ provider, size = 20 }: { provider: Provider; size?: number }) {
-  if (provider === 'MAX') return <img width={size} height={size} src="./mark.svg" alt="" />
+  if (provider === 'MAX') return <MaxMark size={size} />
   const telegram = provider === 'Telegram'
   return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 32 32">
     <circle cx="16" cy="16" r="16" fill={telegram ? '#209cde' : '#16be60'} />

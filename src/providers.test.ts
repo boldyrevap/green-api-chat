@@ -37,6 +37,7 @@ it('checks WhatsApp using a string chat ID and accepts a returned LID', async ()
 })
 
 it('checks international Telegram numbers without applying the MAX country restriction', async () => {
+  expect(normalizePhone('81901234567', 'Telegram')).toBe('81901234567')
   expect(normalizePhone('+1 202 555 0123', 'Telegram')).toBe('12025550123')
   const fetcher = vi.fn().mockResolvedValueOnce(Response.json({ exist: true, chatId: '101' }))
   vi.stubGlobal('fetch', fetcher)

@@ -58,6 +58,32 @@ it('sanitizes errors, handles empty replies and never retries a send', async () 
   expect(fetcher).toHaveBeenCalledTimes(3)
 })
 
+it.each([
+  { typeInstance: 'telegram', incomingWebhook: 'yes' },
+  { typeInstance: 'v3', incomingWebhook: 'no' },
+  { typeInstance: 'v3', incomingWebhook: 'yes', webhookUrl: 'https://example.org' },
+])('rejects an incompatible instance before polling (%j)', async settings => {
+  const mock = vi.fn().mockResolvedValueOnce(Response.json({ stateInstance: 'authorized' }))
+    .mockResolvedValueOnce(Response.json(settings))
+  vi.stubGlobal('fetch', mock)
+  await expect(api().connect()).rejects.toThrow()
+  expect(mock).toHaveBeenCalledTimes(2)
+})
+
+it('cancels a dismissed lookup without closing the session', async () => {
+  const mock = vi.fn().mockImplementationOnce((_url, { signal }) => new Promise((_resolve, reject) => {
+    signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true })
+  })).mockResolvedValueOnce(Response.json({ exist: true, chatId: '5' }))
+  vi.stubGlobal('fetch', mock)
+  const client = api()
+  const lookup = new AbortController()
+  const result = client.checkAccount('70000000001', lookup.signal)
+  lookup.abort()
+  await expect(result).rejects.toThrow()
+  expect(await client.checkAccount('70000000002')).toBe('5')
+  expect(mock.mock.calls[1]?.[1].signal.aborted).toBe(false)
+})
+
 it('disconnect cancels lookup, send and receive together', async () => {
   const mock = vi.fn().mockImplementation((_url, { signal }) => new Promise((_resolve, reject) => {
     signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true })

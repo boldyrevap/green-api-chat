@@ -11,7 +11,8 @@ export function Login({ onConnect, clients, close }: {
   const available = providers.filter(p => !clients.some(c => c.provider === p))
   const [provider, setProvider] = useState<Provider>(available[0]!)
   const [id, setId] = useState('')
-  const [host, setHost] = useState('')
+  const [customHost, setCustomHost] = useState('')
+  const host = customHost || suggestedUrl(id.trim())
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const pending = useRef<Client | null>(null)
@@ -56,7 +57,7 @@ export function Login({ onConnect, clients, close }: {
         <label>idInstance
           <span className="field"><Icon name="hash" size={20} />
             <input required inputMode="numeric" placeholder="Номер инстанса" value={id}
-              onChange={e => { setId(e.target.value); setHost(suggestedUrl(e.target.value.trim())) }} />
+              onChange={e => setId(e.target.value)} />
           </span>
         </label>
         <label>apiTokenInstance
@@ -68,7 +69,7 @@ export function Login({ onConnect, clients, close }: {
           <summary>Адрес API <Icon name="down" size={16} /></summary>
           <label>apiUrl
             <span className="field">
-              <input value={host} onChange={e => setHost(e.target.value)} placeholder="Адрес из консоли" />
+              <input value={customHost} onChange={e => setCustomHost(e.target.value)} placeholder={suggestedUrl(id.trim()) || 'Адрес из консоли'} />
             </span>
           </label>
           <small>Сверьте адрес с карточкой инстанса.</small>

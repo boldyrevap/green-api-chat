@@ -87,6 +87,12 @@ async function back(page: Page, mobile: boolean) {
 
 test('credentials, lookup, multiline send, routing, deduplication, XSS and logout', async ({ page, isMobile }) => {
   const server = await setup(page)
+  await page.getByText('Адрес API').click()
+  const host = page.getByLabel('apiUrl')
+  await host.fill('https://3100.api.green-api.com.invalid')
+  await login(page)
+  await expect(page.getByRole('alert')).toContainText('HTTPS')
+  await host.fill('https://3100.api.green-api.com')
   await login(page, 'invalid')
   await expect(page.getByRole('alert')).toContainText('Проверьте')
   await login(page)

@@ -16,7 +16,8 @@ export function record(value: unknown): value is Record<string, unknown> {
 
 export function normalizePhone(input: string, provider: Provider = 'MAX') {
   const clean = input.trim().replace(/[\s()-]/g, '')
-  const number = clean.replace(/^8(?=\d{10}$)/, '7').replace(/^\+/, '')
+  const local = provider === 'MAX' ? clean.replace(/^8(?=\d{10}$)/, '7') : clean
+  const number = local.replace(/^\+/, '')
   if (provider === 'WhatsApp') return /^[1-9]\d{10,15}$/.test(number) ? number : null
   if (provider === 'Telegram') return /^[1-9]\d{6,14}$/.test(number) ? number : null
   return /^(7\d{10}|375\d{9})$/.test(number) ? number : null
@@ -80,10 +81,10 @@ export function createClient(id: string, token: string, apiUrl: string, provider
       switch (data.stateInstance) {
         case 'authorized': break
         case 'notAuthorized':
-        case 'pendingPassword': throw new ApiError('Завершите вход в MAX в консоли GREEN-API.')
+        case 'pendingPassword': throw new ApiError(`Завершите вход в ${provider} в консоли GREEN-API.`)
         case 'starting': throw new ApiError('Инстанс запускается. Попробуйте через несколько минут.')
         case 'blocked':
-        case 'suspended': throw new ApiError('MAX ограничил доступ. Проверьте статус в консоли.')
+        case 'suspended': throw new ApiError(`Доступ к ${provider} ограничен. Проверьте статус в консоли.`)
         default: throw invalid()
       }
       const settings = await request('getSettings', 'GET')
@@ -113,10 +114,10 @@ export function createClient(id: string, token: string, apiUrl: string, provider
       }
       return contacts
     },
-    async checkAccount(phone: string) {
+    async checkAccount(phone: string, signal?: AbortSignal) {
       const wa = provider === 'WhatsApp'
-      const data = wa ? await request('checkWhatsapp', 'POST', { body: { chatId: phone + '@c.us' } })
-        : await request('checkAccount', 'POST', { body: { phoneNumber: Number(phone) } })
+      const data = wa ? await request('checkWhatsapp', 'POST', { signal, body: { chatId: phone + '@c.us' } })
+        : await request('checkAccount', 'POST', { signal, body: { phoneNumber: Number(phone) } })
       if (!record(data)) throw invalid()
       const exists = wa ? data.existsWhatsapp ?? data.exist : data.exist
       if (exists === false) throw new ApiError(`Аккаунт ${provider} с этим номером не найден.`)

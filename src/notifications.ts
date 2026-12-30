@@ -27,9 +27,8 @@ function unsupported(): never {
 // null means a recognized event intentionally filtered out of the text-only UI.
 export function parseEvent(body: unknown, instanceId: string, provider: Provider = 'MAX'): Message | null {
   if (!record(body) || typeof body.typeWebhook !== 'string') return unsupported()
-  if (body.instanceData !== undefined &&
-      (!record(body.instanceData) || String(body.instanceData.idInstance) !== instanceId)) return unsupported()
-  if (record(body.instanceData) && body.instanceData.typeInstance &&
+  if (!record(body.instanceData) || String(body.instanceData.idInstance) !== instanceId) return unsupported()
+  if (body.instanceData.typeInstance &&
       body.instanceData.typeInstance !== instanceTypes[provider]) return unsupported()
   if (serviceEvents.has(body.typeWebhook)) return null
   if (body.typeWebhook !== 'incomingMessageReceived') return unsupported()

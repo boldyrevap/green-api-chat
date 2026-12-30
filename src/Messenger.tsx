@@ -127,13 +127,17 @@ function NewChat({ clients, initial, close, open }: {
   const [provider, setProvider] = useState(initial ?? clients[0]!.provider)
   const api = clients.find(c => c.provider === provider)!
   const dialog = useRef<HTMLDialogElement>(null)
+  const lookup = useRef<AbortController | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   useEffect(() => {
     const element = dialog.current!
     element.showModal()
     element.querySelector('input')?.focus()
-    return () => element.close()
+    return () => {
+      lookup.current?.abort()
+      element.close()
+    }
   }, [])
 
   async function submit(event: SubmitEvent<HTMLFormElement>) {
@@ -143,10 +147,13 @@ function NewChat({ clients, initial, close, open }: {
     if (!phone) return setError(provider === 'MAX' ? 'Введите полный номер с кодом +7 или +375.' : 'Введите полный номер с кодом страны.')
     setBusy(true)
     setError('')
+    const controller = new AbortController()
+    lookup.current = controller
     try {
-      const chatId = await api.checkAccount(phone)
-      if (dialog.current?.open) open(provider, chatId, phone)
+      const chatId = await api.checkAccount(phone, controller.signal)
+      if (!controller.signal.aborted) open(provider, chatId, phone)
     } catch (reason) {
+      if (controller.signal.aborted) return
       setError(errorText(reason))
       setBusy(false)
     }
